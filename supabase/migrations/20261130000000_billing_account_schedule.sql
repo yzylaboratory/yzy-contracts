@@ -47,25 +47,6 @@ ALTER TABLE yzy_contracts.billing_invoices
   ALTER COLUMN suspend_on SET NOT NULL,
   ADD CONSTRAINT billing_invoices_suspend_after_due CHECK (suspend_on > due_on);
 
--- Same signature as before; suspension now follows each invoice's snapshot.
--- Paid invoices and invoices with a transfer in review stay excluded.
-CREATE OR REPLACE FUNCTION yzy_contracts.billing_suspended_companies()
-RETURNS TABLE (company_id uuid)
-LANGUAGE sql
-STABLE
-SET search_path = ''
-AS $$
-  SELECT DISTINCT l.company_id
-  FROM yzy_contracts.billing_invoices i
-  JOIN yzy_contracts.billing_invoice_lines l ON l.invoice_id = i.id
-  WHERE i.paid_at IS NULL
-    AND NOT EXISTS (
-      SELECT 1 FROM yzy_contracts.billing_transfer_reports r
-      WHERE r.invoice_id = i.id AND r.approved IS DISTINCT FROM false
-    )
-    AND (CURRENT_TIMESTAMP AT TIME ZONE 'America/Santo_Domingo')::date >= i.suspend_on
-$$;
-
 REVOKE ALL ON FUNCTION yzy_contracts.billing_reminder_days_valid(smallint[]) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION yzy_contracts.billing_due_on(date, smallint) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION yzy_contracts.billing_reminder_days_valid(smallint[]) TO yzy_contracts_app;

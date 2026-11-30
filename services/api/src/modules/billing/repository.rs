@@ -1404,11 +1404,19 @@ pub async fn mark_reminder_failed(db: &PgPool, id: Uuid, error: &str) -> Result<
 }
 
 pub async fn suspended_company_ids(db: &PgPool) -> Result<Vec<Uuid>, ApiError> {
-    Ok(
-        sqlx::query_scalar("SELECT company_id FROM billing_suspended_companies()")
-            .fetch_all(db)
-            .await?,
+    Ok(sqlx::query_scalar(
+        "SELECT DISTINCT l.company_id
+         FROM billing_invoices i
+         JOIN billing_invoice_lines l ON l.invoice_id = i.id
+         WHERE i.paid_at IS NULL
+           AND NOT EXISTS (
+             SELECT 1 FROM billing_transfer_reports r
+             WHERE r.invoice_id = i.id AND r.approved IS DISTINCT FROM false
+           )
+           AND (CURRENT_TIMESTAMP AT TIME ZONE 'America/Santo_Domingo')::date >= i.suspend_on",
     )
+    .fetch_all(db)
+    .await?)
 }
 
 #[derive(Debug, sqlx::FromRow)]

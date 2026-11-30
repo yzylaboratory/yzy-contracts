@@ -1183,12 +1183,9 @@ async fn suspension_follows_each_invoice_snapshot_and_paid_invoices_are_not_susp
     // Invoices are issued on first access to billing.
     assert_eq!(app.get(admin, BILLING).await.0, StatusCode::OK);
     let suspended = || async {
-        sqlx::query_scalar::<_, Uuid>(
-            "SELECT company_id FROM yzy_contracts.billing_suspended_companies()",
-        )
-        .fetch_all(&app.admin)
-        .await
-        .unwrap()
+        yzy_contracts_api::modules::billing::repository::suspended_company_ids(&app.state.db)
+            .await
+            .unwrap()
     };
 
     sqlx::query("UPDATE yzy_contracts.billing_invoices SET paid_at = now() WHERE account_id = $1")

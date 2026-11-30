@@ -133,9 +133,7 @@ pub async fn run_migrations(
         .context("could not connect to PostgreSQL to migrate")?;
     let mut connection = pool.acquire().await?;
     let mut migrator = migrator(schema);
-    if schema == DatabaseSchema::Production {
-        accept_previous_checksums(&mut migrator, &mut connection).await?;
-    }
+    accept_previous_checksums(&mut migrator, &mut connection, schema).await?;
     migrator
         .run(&mut *connection)
         .await
@@ -143,27 +141,38 @@ pub async fn run_migrations(
     Ok(())
 }
 
-/// Only PROD has pre-publication ledger rows. Accept exactly their checksums.
+/// Accept only known checksums of revisions already applied in each environment.
 async fn accept_previous_checksums(
     migrator: &mut Migrator,
     connection: &mut sqlx::PgConnection,
+    schema: DatabaseSchema,
 ) -> Result<(), sqlx::Error> {
-    let previous: Vec<(i64, Vec<u8>)> = sqlx::query_as(
-        "SELECT version, checksum FROM yzy_contracts._sqlx_migrations
+    let query = match schema {
+        DatabaseSchema::Production => "SELECT version, checksum FROM yzy_contracts._sqlx_migrations
          WHERE (version = 20261108000001 AND encode(checksum, 'hex') =
              '2b45537ac4c985da0c96aa529c6dcfe1240753fa3f8f606522d76c050e7a20808e5576678c437997b5ec1062487127e6')
             OR (version = 20261113032819 AND encode(checksum, 'hex') =
              '149717f16db91bfdf3585e36f70ebd20961a836b4427daa1cbfc0cd8a19ab27bd15ed8354a03112b10be5c4928279868')",
-    )
-    .fetch_all(&mut *connection)
-    .await
-    .or_else(|error| match error.as_database_error().and_then(|error| error.code()).as_deref() {
-        Some("42P01" | "3F000") => Ok(Vec::new()),
-        _ => Err(error),
-    })?;
+        // DEV applied the first version before PROD exposed the ownership mismatch.
+        DatabaseSchema::Development => "SELECT version, checksum FROM yzy_contracts_dev._sqlx_migrations
+         WHERE version = 20261130000000 AND encode(checksum, 'hex') =
+             '8694db303949f0f374ea0ef1cb8f7c07d10caa54da80b6b71034bfe1c7149394f414e6a20da538b593e09d2013a910e8'",
+    };
+    let previous: Vec<(i64, Vec<u8>)> = sqlx::query_as(query)
+        .fetch_all(&mut *connection)
+        .await
+        .or_else(|error| {
+            match error
+                .as_database_error()
+                .and_then(|error| error.code())
+                .as_deref()
+            {
+                Some("42P01" | "3F000") => Ok(Vec::new()),
+                _ => Err(error),
+            }
+        })?;
 
-    // Keep SQLx validation enabled and accept only the exact checksums of the
-    // two pre-publication migrations already applied to existing databases.
+    // Leave validation enabled for every other checksum.
     for (version, checksum) in previous {
         if let Some(migration) = migrator
             .migrations
