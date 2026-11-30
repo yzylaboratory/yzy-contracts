@@ -4,6 +4,7 @@ use axum::{
     body::Body,
     http::{Method, Request, StatusCode, header},
 };
+use chrono::{Datelike, Days, NaiveDate, Utc};
 use common::{TestApp, TestUser, error_code, token_for};
 use serde_json::{Value, json};
 use tower::ServiceExt;
@@ -745,10 +746,10 @@ async fn renewal_reserves_months_and_covers_them_once_the_transfer_is_confirmed(
     // A due reminder can already exist when the pending renewal is rejected.
     let original_invoice = Uuid::parse_str(id).unwrap();
     let reminders = sqlx::query(
-        "INSERT INTO yzy_contracts.billing_reminders (invoice_id, kind, scheduled_for)
-         SELECT id, 'issued', period FROM yzy_contracts.billing_invoices
+        "INSERT INTO yzy_contracts.billing_reminders (invoice_id, kind, scheduled_for, dedup_key)
+         SELECT id, 'issued', period, id::text || ':issued' FROM yzy_contracts.billing_invoices
          WHERE id = $1 OR (id = $2 AND renewal_generated)
-         ON CONFLICT (invoice_id, kind) DO NOTHING",
+         ON CONFLICT (dedup_key) DO NOTHING",
     )
     .bind(original_invoice)
     .bind(covered_invoice)
@@ -835,6 +836,16 @@ async fn renewal_reserves_months_and_covers_them_once_the_transfer_is_confirmed(
         app.post(manager, &next_url, json!({})).await.1["id"],
         next["id"]
     );
+    // Prepaid months, reserved or confirmed, snapshot the default schedule: due day 10,
+    // suspended 5 days later.
+    let mismatched: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM yzy_contracts.billing_invoices
+         WHERE suspend_on <> due_on + 5 OR due_on <> period + 9",
+    )
+    .fetch_one(&app.admin)
+    .await
+    .unwrap();
+    assert_eq!(mismatched, 0);
 }
 
 #[tokio::test]
@@ -890,4 +901,324 @@ async fn admin_can_assign_additional_billing_managers_from_users() {
     assert_eq!(user["manages_billing"], false);
     assert_eq!(app.get(extra, BILLING).await.0, StatusCode::FORBIDDEN);
     assert_eq!(app.get(primary, BILLING).await.0, StatusCode::OK);
+}
+
+fn with_schedule(mut input: Value, schedule: Value) -> Value {
+    input
+        .as_object_mut()
+        .unwrap()
+        .extend(schedule.as_object().unwrap().clone());
+    input
+}
+
+fn last_day_of_month(year: i32, month: u32) -> NaiveDate {
+    let (year, month) = if month == 12 {
+        (year + 1, 1)
+    } else {
+        (year, month + 1)
+    };
+    NaiveDate::from_ymd_opt(year, month, 1)
+        .unwrap()
+        .pred_opt()
+        .unwrap()
+}
+
+/// Creates an account through the API, then moves its start to February of last year so
+/// that every month from there on is issued with the account's schedule.
+async fn account_since_last_february(
+    app: &TestApp,
+    admin: TestUser,
+    company: Uuid,
+    name: &str,
+    schedule: Value,
+) -> (Value, NaiveDate) {
+    let (status, created) = app
+        .post(
+            admin,
+            ACCOUNTS,
+            with_schedule(account(name, admin, &[company]), schedule),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let start = NaiveDate::from_ymd_opt(Utc::now().year() - 1, 2, 1).unwrap();
+    let id: Uuid = serde_json::from_value(created["id"].clone()).unwrap();
+    sqlx::query("UPDATE yzy_contracts.billing_accounts SET starts_on = $2 WHERE id = $1")
+        .bind(id)
+        .bind(start)
+        .execute(&app.admin)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE yzy_contracts.billing_account_companies SET starts_on = $2 WHERE account_id = $1",
+    )
+    .bind(id)
+    .bind(start)
+    .execute(&app.admin)
+    .await
+    .unwrap();
+    (created, start)
+}
+
+async fn invoice_for(
+    app: &TestApp,
+    admin: TestUser,
+    account_id: &Value,
+    period: NaiveDate,
+) -> Value {
+    let (status, billing) = app.get(admin, BILLING).await;
+    assert_eq!(status, StatusCode::OK, "{billing}");
+    billing["invoices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|invoice| {
+            invoice["account_id"] == *account_id && invoice["period"] == period.to_string()
+        })
+        .cloned()
+        .unwrap_or_else(|| panic!("no invoice for {period}: {billing}"))
+}
+
+async fn listed_account(app: &TestApp, admin: TestUser, id: &Value) -> Value {
+    let (status, list) = app.get(admin, ACCOUNTS).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    list["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|account| account["id"] == *id)
+        .cloned()
+        .unwrap_or_else(|| panic!("account {id} not listed: {list}"))
+}
+
+#[tokio::test]
+async fn account_schedule_is_saved_per_account_and_partial_updates_keep_saved_fields() {
+    let app = TestApp::start().await;
+    let admin = app.superadmin().await;
+    let company = app.legacy_company(admin, "Horario de prueba").await;
+    let plain = app.legacy_company(admin, "Horario legado de prueba").await;
+
+    let (status, defaults) = app
+        .post(
+            admin,
+            ACCOUNTS,
+            account("Horario por defecto", admin, &[plain]),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{defaults}");
+    assert_eq!(defaults["due_day"], Value::Null);
+    assert_eq!(defaults["grace_days"], 5);
+    assert_eq!(defaults["reminder_days_before_due"], json!([3]));
+    assert_eq!(defaults["billing_contact_email"], Value::Null);
+
+    let schedule = json!({
+        "due_day": 31,
+        "grace_days": 2,
+        "reminder_days_before_due": [15, 7, 2],
+        "billing_contact_email": "cobros@example.test"
+    });
+    let (status, created) = app
+        .post(
+            admin,
+            ACCOUNTS,
+            with_schedule(account("Horario de prueba", admin, &[company]), schedule),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    assert_eq!(created["due_day"], 31);
+    assert_eq!(created["grace_days"], 2);
+    assert_eq!(created["reminder_days_before_due"], json!([15, 7, 2]));
+    assert_eq!(created["billing_contact_email"], "cobros@example.test");
+    let id = created["id"].clone();
+    let path = format!("{ACCOUNTS}/{}", id.as_str().unwrap());
+
+    // An omitted field keeps the saved value.
+    let (status, renamed) = app
+        .put(
+            admin,
+            &path,
+            account("Horario renombrado", admin, &[company]),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{renamed}");
+    assert_eq!(renamed["due_day"], 31);
+    assert_eq!(renamed["grace_days"], 2);
+    assert_eq!(renamed["reminder_days_before_due"], json!([15, 7, 2]));
+    assert_eq!(renamed["billing_contact_email"], "cobros@example.test");
+
+    // Null clears the nullable fields and leaves the others.
+    let (status, cleared) = app
+        .put(
+            admin,
+            &path,
+            with_schedule(
+                account("Horario renombrado", admin, &[company]),
+                json!({"due_day": null, "billing_contact_email": null}),
+            ),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{cleared}");
+    assert_eq!(cleared["due_day"], Value::Null);
+    assert_eq!(cleared["billing_contact_email"], Value::Null);
+    assert_eq!(cleared["grace_days"], 2);
+    let saved = listed_account(&app, admin, &id).await;
+    assert_eq!(saved["due_day"], Value::Null);
+    assert_eq!(saved["billing_contact_email"], Value::Null);
+
+    // Rejected updates change nothing.
+    let rejected = [
+        json!({"grace_days": null}),
+        json!({"grace_days": 0}),
+        json!({"grace_days": 32}),
+        json!({"due_day": 0}),
+        json!({"due_day": 32}),
+        json!({"reminder_days_before_due": null}),
+        json!({"reminder_days_before_due": [3, 3]}),
+        json!({"reminder_days_before_due": [0]}),
+        json!({"reminder_days_before_due": [31]}),
+        json!({"billing_contact_email": "sin-arroba"}),
+        json!({"billing_contact_email": "a@b"}),
+        json!({"billing_contact_email": "   "}),
+    ];
+    for extra in rejected {
+        let (status, body) = app
+            .put(
+                admin,
+                &path,
+                with_schedule(
+                    account("Horario renombrado", admin, &[company]),
+                    extra.clone(),
+                ),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{extra}: {body}");
+    }
+    assert_eq!(listed_account(&app, admin, &id).await, saved);
+}
+
+#[tokio::test]
+async fn invoices_snapshot_the_schedule_and_short_months_take_their_last_day() {
+    let app = TestApp::start().await;
+    let admin = app.superadmin().await;
+    let company = app.legacy_company(admin, "Cronograma de prueba").await;
+    let legacy = app.legacy_company(admin, "Cronograma legado").await;
+    let (created, start) = account_since_last_february(
+        &app,
+        admin,
+        company,
+        "Vence al final del mes",
+        json!({"due_day": 31, "grace_days": 2}),
+    )
+    .await;
+    let id = created["id"].clone();
+    let year = start.year();
+
+    let february = invoice_for(&app, admin, &id, start).await;
+    let feb_due = last_day_of_month(year, 2);
+    assert_eq!(february["due_on"], feb_due.to_string());
+    assert_eq!(february["suspend_on"], (feb_due + Days::new(2)).to_string());
+    let march = invoice_for(
+        &app,
+        admin,
+        &id,
+        NaiveDate::from_ymd_opt(year, 3, 1).unwrap(),
+    )
+    .await;
+    assert_eq!(march["due_on"], last_day_of_month(year, 3).to_string());
+    assert_eq!(
+        march["suspend_on"],
+        (last_day_of_month(year, 3) + Days::new(2)).to_string()
+    );
+
+    // Issued invoices keep the schedule they were issued with.
+    let (status, updated) = app
+        .put(
+            admin,
+            &format!("{ACCOUNTS}/{}", id.as_str().unwrap()),
+            with_schedule(
+                account("Vence al final del mes", admin, &[company]),
+                json!({"due_day": 5, "grace_days": 9}),
+            ),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{updated}");
+    let february_after = invoice_for(&app, admin, &id, start).await;
+    assert_eq!(february_after["due_on"], feb_due.to_string());
+    assert_eq!(
+        february_after["suspend_on"],
+        (feb_due + Days::new(2)).to_string()
+    );
+
+    // Legacy accounts keep the historical day 10 and day 15 suspension.
+    let (legacy_account, legacy_start) =
+        account_since_last_february(&app, admin, legacy, "Cuenta legada", json!({})).await;
+    let legacy_feb = invoice_for(&app, admin, &legacy_account["id"], legacy_start).await;
+    assert_eq!(
+        legacy_feb["due_on"],
+        NaiveDate::from_ymd_opt(legacy_start.year(), 2, 10)
+            .unwrap()
+            .to_string()
+    );
+    assert_eq!(
+        legacy_feb["suspend_on"],
+        NaiveDate::from_ymd_opt(legacy_start.year(), 2, 15)
+            .unwrap()
+            .to_string()
+    );
+}
+
+#[tokio::test]
+async fn suspension_follows_each_invoice_snapshot_and_paid_invoices_are_not_suspended() {
+    let app = TestApp::start().await;
+    let admin = app.superadmin().await;
+    let company = app.legacy_company(admin, "Suspensión de prueba").await;
+    let (created, start) = account_since_last_february(
+        &app,
+        admin,
+        company,
+        "Suspensión con snapshot",
+        json!({"grace_days": 2}),
+    )
+    .await;
+    let id: Uuid = serde_json::from_value(created["id"].clone()).unwrap();
+    // Invoices are issued on first access to billing.
+    assert_eq!(app.get(admin, BILLING).await.0, StatusCode::OK);
+    let suspended = || async {
+        sqlx::query_scalar::<_, Uuid>(
+            "SELECT company_id FROM yzy_contracts.billing_suspended_companies()",
+        )
+        .fetch_all(&app.admin)
+        .await
+        .unwrap()
+    };
+
+    sqlx::query("UPDATE yzy_contracts.billing_invoices SET paid_at = now() WHERE account_id = $1")
+        .bind(id)
+        .execute(&app.admin)
+        .await
+        .unwrap();
+    assert!(!suspended().await.contains(&company));
+
+    let today = "(CURRENT_TIMESTAMP AT TIME ZONE 'America/Santo_Domingo')::date";
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "UPDATE yzy_contracts.billing_invoices
+         SET paid_at = NULL, suspend_on = {today} + 1
+         WHERE account_id = $1 AND period = $2"
+    )))
+    .bind(id)
+    .bind(start)
+    .execute(&app.admin)
+    .await
+    .unwrap();
+    assert!(!suspended().await.contains(&company));
+
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "UPDATE yzy_contracts.billing_invoices SET suspend_on = {today}
+         WHERE account_id = $1 AND period = $2"
+    )))
+    .bind(id)
+    .bind(start)
+    .execute(&app.admin)
+    .await
+    .unwrap();
+    assert!(suspended().await.contains(&company));
 }

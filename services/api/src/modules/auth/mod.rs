@@ -13,7 +13,7 @@ use crate::{
     modules::access::{self, CompanyAccess, Notice},
     modules::billing::{
         dto::{BillingAlert, BillingAlertKind},
-        repository::{self as billing_repo, REMINDER_DAY_OFFSET, SUSPEND_DAY_OFFSET},
+        repository::{self as billing_repo},
     },
 };
 
@@ -176,21 +176,13 @@ async fn billing_alert_for(
     let Some(row) = billing_repo::pending_alert_for_manager(db, user_id).await? else {
         return Ok(None);
     };
-    let reminder_on = row
-        .period
-        .checked_add_days(chrono::Days::new(REMINDER_DAY_OFFSET as u64))
-        .unwrap_or(row.period);
-    let suspend_on = row
-        .period
-        .checked_add_days(chrono::Days::new(SUSPEND_DAY_OFFSET as u64))
-        .unwrap_or(row.period);
-    let kind = if row.today >= suspend_on {
+    let kind = if row.today >= row.suspend_on {
         BillingAlertKind::Suspended
     } else if row.today > row.due_on {
         BillingAlertKind::Overdue
     } else if row.today == row.due_on {
         BillingAlertKind::DueToday
-    } else if row.today >= reminder_on {
+    } else if row.today >= row.reminder_on {
         BillingAlertKind::PaymentReminder
     } else {
         return Ok(None);
@@ -200,6 +192,7 @@ async fn billing_alert_for(
         invoice_id: row.invoice_id,
         account_name: row.account_name,
         due_on: row.due_on,
+        suspend_on: row.suspend_on,
         total_minor: row.total_minor,
     }))
 }

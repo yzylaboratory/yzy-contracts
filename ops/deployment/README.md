@@ -35,4 +35,9 @@ Production deploys only through GitHub Actions (`.github/workflows/deploy.yml`):
 
 Each run can build and request production approval independently. The server lock runs approved deployments one at a time. History: `/opt/yzy/stacks/yzy-contracts/deploy.log`.
 
+The November 30 billing migrations require the API and worker from the same
+release. If health checks restore older images after the migrations complete,
+billing writes and reminder scheduling may fail with those images. Deploy a
+corrected build through Actions to recover without discarding newer data.
+
 Do not build images on the server, edit `compose.yaml` or `.env` by hand, rsync working trees, or apply SQL directly. Schema changes go in `supabase/migrations/` and reach production through `migrate`.

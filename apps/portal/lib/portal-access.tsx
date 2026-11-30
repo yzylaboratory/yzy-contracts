@@ -17,6 +17,8 @@ export type BillingAlert = {
   invoice_id: string;
   account_name: string;
   due_on: string;
+  /** Date the workspace is suspended if unpaid. Absent until the API ships it. */
+  suspend_on?: string | null;
   total_minor: number;
 };
 export type PortalIdentity = {

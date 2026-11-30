@@ -85,10 +85,9 @@ impl BillingWorker {
             .context(
                 "YZY_NOTIFICATIONS_URL, YZY_NOTIFICATIONS_TOKEN and BILLING_PORTAL_URL are required to send billing reminders",
             )?;
-        let email = job
-            .manager_email
-            .as_deref()
-            .context("billing manager has no confirmed email")?;
+        let email = job.recipient_email.as_deref().context(
+            "billing reminder has no recipient: no explicit, contact or confirmed manager email",
+        )?;
         let (subject, body) = reminder_copy(job, mail);
         send_via_notifications(&self.http, mail, email, &subject, &body, &job.kind, job.id).await
     }
@@ -97,35 +96,36 @@ impl BillingWorker {
 fn reminder_copy(job: &repository::ReminderJob, mail: &BillingMailConfig) -> (String, String) {
     let amount = format_dop(job.total_minor);
     let due = job.due_on.format("%d/%m/%Y");
+    let blocked = job.suspend_on.format("%d/%m/%Y");
     let portal = mail.portal_url.trim_end_matches('/');
     let link = format!("{portal}/facturacion");
     match job.kind.as_str() {
         "issued" => (
             format!("Factura de membresía lista — {}", job.account_name),
             format!(
-                "Se emitió la factura de {} por {}.\nVence el {}.\nConcepto: {}\nPaga aquí: {}\n",
-                job.account_name, amount, due, job.transfer_memo, link
+                "Se emitió la factura de {} por {}.\nVence el {}.\nEl servicio se bloquea el {} si no hay pago confirmado o en revisión.\nConcepto: {}\nPaga aquí: {}\n",
+                job.account_name, amount, due, blocked, job.transfer_memo, link
             ),
         ),
         "reminder" => (
             format!("Recordatorio de pago — {}", job.account_name),
             format!(
-                "Tu membresía de {} tiene un pago pendiente de {}.\nVence el {}.\nPaga aquí: {}\n",
-                job.account_name, amount, due, link
+                "Tu membresía de {} tiene un pago pendiente de {}.\nVence el {}.\nEl servicio se bloquea el {} si no hay pago confirmado o en revisión.\nPaga aquí: {}\n",
+                job.account_name, amount, due, blocked, link
             ),
         ),
         "due" => (
             format!("Vence hoy — {}", job.account_name),
             format!(
-                "Hoy vence el pago de {} por {}.\nSi ya transferiste, reporta la referencia en Membresía.\n{}\n",
-                job.account_name, amount, link
+                "Hoy vence el pago de {} por {}.\nEl servicio se bloquea el {} si no hay pago confirmado o en revisión.\nSi ya transferiste, reporta la referencia en Membresía.\n{}\n",
+                job.account_name, amount, blocked, link
             ),
         ),
         _ => (
             format!("Pago vencido — {}", job.account_name),
             format!(
-                "El pago de {} por {} está vencido (vencía el {}).\nEl servicio se suspende el día 15 si no hay pago confirmado o en revisión.\n{}\n",
-                job.account_name, amount, due, link
+                "El pago de {} por {} está vencido (vencía el {}).\nEl servicio se bloquea el {} si no hay pago confirmado o en revisión.\n{}\n",
+                job.account_name, amount, due, blocked, link
             ),
         ),
     }
@@ -168,4 +168,44 @@ async fn send_via_notifications(
         anyhow::bail!("yzy-notifications returned {status}: {body}");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::NaiveDate;
+    use uuid::Uuid;
+
+    use super::*;
+
+    fn job(kind: &str) -> repository::ReminderJob {
+        repository::ReminderJob {
+            id: Uuid::nil(),
+            invoice_id: Uuid::nil(),
+            kind: kind.to_string(),
+            account_name: "Cuenta de prueba".to_string(),
+            due_on: NaiveDate::from_ymd_opt(2026, 12, 10).unwrap(),
+            suspend_on: NaiveDate::from_ymd_opt(2026, 12, 16).unwrap(),
+            total_minor: 1_250_000,
+            recipient_email: Some("cobros@example.test".to_string()),
+            transfer_memo: "YZY-memo".to_string(),
+        }
+    }
+
+    fn mail() -> BillingMailConfig {
+        BillingMailConfig {
+            notifications_url: "http://notifications.invalid".to_string(),
+            service_token: "token".to_string(),
+            product: "contracts".to_string(),
+            portal_url: "https://portal.example.test/".to_string(),
+        }
+    }
+
+    #[test]
+    fn every_notice_states_the_real_block_date_not_a_fixed_day() {
+        for kind in ["issued", "reminder", "due", "overdue"] {
+            let (_, body) = reminder_copy(&job(kind), &mail());
+            assert!(body.contains("16/12/2026"), "{kind}: {body}");
+            assert!(!body.contains("día 15"), "{kind}: {body}");
+        }
+    }
 }

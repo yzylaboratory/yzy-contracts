@@ -15,6 +15,13 @@ export type BillingAccount = {
   starts_on: string;
   companies: BillingCompany[];
   monthly_total_minor: number;
+  /** Day of month the invoice is due (1..31). Null means the default day 10. Absent until the API ships it. */
+  due_day?: number | null;
+  /** Days between the due date and the workspace suspension (1..31). Absent until the API ships it. */
+  grace_days?: number;
+  /** Reminder offsets in days before the due date (distinct, 1..30). Absent until the API ships it. */
+  reminder_days_before_due?: number[];
+  billing_contact_email?: string | null;
 };
 
 export type BillingPricing = {
@@ -40,6 +47,8 @@ export type BillingInvoice = {
   transfer_memo: string;
   transfer_report_id: string | null;
   transfer_reported_at?: string | null;
+  /** Date the workspace is suspended for this invoice if still unpaid. Absent until the API ships it. */
+  suspend_on?: string | null;
   lines: { company_id: string; company_name: string; unit_price_minor: number }[];
   transfer_reference: string | null;
   paid_at: string | null;
@@ -58,11 +67,15 @@ export type BankAccountSettings = {
   updated_at: string | null;
 };
 
-type BillingAccountInput = {
+export type BillingAccountInput = {
   name: string;
   manager_user_id: string;
   company_ids: string[];
   company_prices?: { company_id: string; price_usd_minor: number | null }[];
+  due_day?: number | null;
+  grace_days?: number;
+  reminder_days_before_due?: number[];
+  billing_contact_email?: string | null;
 };
 export type BillingDecision = "confirm" | "reject";
 export type BillingOverview = {
@@ -122,6 +135,17 @@ export function saveBillingPricing(
 
 export function getBillingInvoices(accountId: string, signal: AbortSignal, page: number, perPage: number, inReview: boolean) {
   return api<BillingPage<BillingInvoice>>(`/admin/billing/invoices?page=${page}&per_page=${perPage}&in_review=${inReview}`, { expectedAccountId: accountId, signal });
+}
+
+/** Finds the dedicated billing account of a company by walking the admin account list. */
+export async function getDedicatedBillingAccount(accountId: string, companyId: string, signal: AbortSignal) {
+  const perPage = 100;
+  for (let page = 1; ; page += 1) {
+    const list = await getBillingAccounts(accountId, signal, page, perPage);
+    const match = list.items.find(account => account.company_id === companyId);
+    if (match) return match;
+    if (page * perPage >= list.total || list.items.length === 0) return null;
+  }
 }
 
 export function saveBillingAccount(accountId: string, billingAccountId: string, body: BillingAccountInput) {

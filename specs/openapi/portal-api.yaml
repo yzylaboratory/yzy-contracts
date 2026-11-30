@@ -4284,6 +4284,12 @@ components:
       - manager_user_id
       - company_ids
       properties:
+        billing_contact_email:
+          type:
+          - string
+          - 'null'
+          description: Omitted keeps the saved value. Null clears it.
+          maxLength: 254
         company_ids:
           type: array
           items:
@@ -4294,11 +4300,31 @@ components:
           items:
             $ref: '#/components/schemas/CompanyPriceInput'
           description: Optional USD price overrides for companies on this account.
+        due_day:
+          type:
+          - integer
+          - 'null'
+          format: int32
+          description: 'Omitted keeps the saved value (new accounts: legacy day 10). Null clears it.'
+          maximum: 31
+          minimum: 1
+        grace_days:
+          type: integer
+          format: int32
+          description: 'Omitted keeps the saved value (new accounts: 5). Integer from 1 to 31; null is rejected.'
+          maximum: 31
+          minimum: 1
         manager_user_id:
           type: string
           format: uuid
         name:
           type: string
+        reminder_days_before_due:
+          type: array
+          items:
+            type: integer
+            format: int32
+          description: 'Omitted keeps the saved value (new accounts: [3]). Distinct integers from 1 to 30; null is rejected.'
     ActivityEvent:
       type: object
       required:
@@ -4804,7 +4830,16 @@ components:
       - starts_on
       - companies
       - monthly_total_minor
+      - due_day
+      - grace_days
+      - reminder_days_before_due
+      - billing_contact_email
       properties:
+        billing_contact_email:
+          type:
+          - string
+          - 'null'
+          description: Destination for billing reminders.
         companies:
           type: array
           items:
@@ -4815,6 +4850,16 @@ components:
           - 'null'
           format: uuid
           description: Dedicated company. Null for legacy accounts.
+        due_day:
+          type:
+          - integer
+          - 'null'
+          format: int32
+          description: Day of the month invoices are due. Null keeps the legacy day 10.
+        grace_days:
+          type: integer
+          format: int32
+          description: Days after the due date until the workspace is suspended.
         id:
           type: string
           format: uuid
@@ -4826,6 +4871,12 @@ components:
           format: int64
         name:
           type: string
+        reminder_days_before_due:
+          type: array
+          items:
+            type: integer
+            format: int32
+          description: Reminders sent this many days before the due date.
         starts_on:
           type: string
           format: date
@@ -4857,6 +4908,7 @@ components:
       - invoice_id
       - account_name
       - due_on
+      - suspend_on
       - total_minor
       properties:
         account_name:
@@ -4869,6 +4921,10 @@ components:
           format: uuid
         kind:
           $ref: '#/components/schemas/BillingAlertKind'
+        suspend_on:
+          type: string
+          format: date
+          description: First day the workspace is suspended for this invoice.
         total_minor:
           type: integer
           format: int64
@@ -4910,6 +4966,7 @@ components:
       - account_name
       - period
       - due_on
+      - suspend_on
       - state
       - is_overdue
       - total_minor
@@ -4955,6 +5012,10 @@ components:
           format: int32
         state:
           $ref: '#/components/schemas/InvoiceState'
+        suspend_on:
+          type: string
+          format: date
+          description: First day the workspace is suspended for this invoice.
         total_minor:
           type: integer
           format: int64

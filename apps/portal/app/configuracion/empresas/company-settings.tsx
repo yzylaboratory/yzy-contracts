@@ -13,6 +13,7 @@ import { useNavigationDraft } from "@/lib/use-navigation-draft";
 import { settingsBackLink } from "../settings";
 import shared from "../settings.module.css";
 import { changeCompany, companyErrorMessage, deleteCompany, saveCompany, type Company } from "./companies-api";
+import { CompanyBillingSettings } from "./company-billing-settings";
 import { CompanyEditor, companyDraft, withCompanyClauseDefaults, type CompanyDraft } from "./company-editor";
 import { companyFieldGroups, companyNameKey } from "./company-fields";
 import { refreshCompanyLists, useCompanies } from "./use-companies";
@@ -68,6 +69,7 @@ export function CompanyManagement({ accountId, administration = false, initialCo
     draft: withCompanyClauseDefaults(rawEditor.draft),
   } : null;
   const [busy, setBusy] = useNavigationDraft<string | null>(accountId, `${scope}:pending`, null);
+  const [billingCompany, setBillingCompany] = useState<Company | null>(null);
   const [failure, setFailure] = useNavigationDraft(accountId, `${scope}:failure`, "");
   const inProgress = useRef(false);
   const mounted = useRef(false);
@@ -184,6 +186,7 @@ export function CompanyManagement({ accountId, administration = false, initialCo
           <Button type="button" variant="danger" aria-label={`Borrar ${company.name}`} disabled={disabled} loading={busy === `${company.id}:delete`} onClick={() => remove(company)}>Borrar</Button>
         </div> : (administration || company.can_manage) && <div className={styles.rowActions}>
           <Button type="button" variant="secondary" aria-label={`Editar ${company.name}`} disabled={disabled} onClick={() => openEditor(company)}>Editar</Button>
+          {administration && <Button type="button" variant="secondary" aria-label={`Configurar facturación de ${company.name}`} aria-haspopup="dialog" disabled={disabled} onClick={() => setBillingCompany(company)}>Facturación</Button>}
           {administration && !company.is_default && <Button type="button" variant="secondary" aria-label={`Marcar ${company.name} como predeterminada`} disabled={disabled} loading={busy === `${company.id}:default`} onClick={() => markDefault(company)}>Marcar como predeterminada</Button>}
           {administration && <Button type="button" variant="ghost" aria-label={`Archivar ${company.name}`} disabled={disabled} loading={busy === `${company.id}:archive`} onClick={() => archive(company)}>Archivar</Button>}
         </div>}
@@ -230,6 +233,15 @@ export function CompanyManagement({ accountId, administration = false, initialCo
           </section>
         </div>
       )}
+      {administration && billingCompany && <CompanyBillingSettings
+        key={billingCompany.id} accountId={accountId} company={billingCompany}
+        onClose={() => setBillingCompany(null)}
+        onSaved={() => {
+          const name = billingCompany.name;
+          setBillingCompany(null);
+          toast({ type: "success", title: "Facturación guardada", description: name });
+        }}
+      />}
     </>
   );
 }

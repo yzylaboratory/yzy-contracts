@@ -24,7 +24,9 @@ function alertCopy(alert: BillingAlert) {
     case "overdue":
       return {
         title: "Pago de membresía vencido",
-        body: `${alert.account_name}: ${amount} venció el ${due}. El servicio se suspende el día 15 si no hay pago confirmado o en revisión.`,
+        body: alert.suspend_on
+          ? `${alert.account_name}: ${amount} venció el ${due}. El servicio se suspende el ${dates.format(new Date(`${alert.suspend_on}T00:00:00Z`))} si no hay pago confirmado o en revisión.`
+          : `${alert.account_name}: ${amount} venció el ${due}. El servicio se suspende en la fecha indicada si no hay pago confirmado o en revisión.`,
       };
     case "suspended":
       return {

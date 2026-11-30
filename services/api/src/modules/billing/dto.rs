@@ -1,5 +1,5 @@
 use chrono::{DateTime, NaiveDate, Utc};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
 use validator::Validate;
@@ -14,6 +14,16 @@ pub struct BillingAccount {
     pub starts_on: NaiveDate,
     pub companies: Vec<BillingCompany>,
     pub monthly_total_minor: i64,
+    /// Day of the month invoices are due. Null keeps the legacy day 10.
+    #[schema(required = true)]
+    pub due_day: Option<i16>,
+    /// Days after the due date until the workspace is suspended.
+    pub grace_days: i16,
+    /// Reminders sent this many days before the due date.
+    pub reminder_days_before_due: Vec<i16>,
+    /// Destination for billing reminders.
+    #[schema(required = true)]
+    pub billing_contact_email: Option<String>,
 }
 
 #[derive(Serialize, ToSchema, Deserialize)]
@@ -54,6 +64,8 @@ pub struct BillingAlert {
     pub invoice_id: Uuid,
     pub account_name: String,
     pub due_on: NaiveDate,
+    /// First day the workspace is suspended for this invoice.
+    pub suspend_on: NaiveDate,
     pub total_minor: i64,
 }
 
@@ -71,6 +83,8 @@ pub struct BillingInvoice {
     pub account_name: String,
     pub period: NaiveDate,
     pub due_on: NaiveDate,
+    /// First day the workspace is suspended for this invoice.
+    pub suspend_on: NaiveDate,
     pub state: InvoiceState,
     pub is_overdue: bool,
     pub total_minor: i64,
@@ -194,6 +208,30 @@ pub struct AccountInput {
     #[serde(default)]
     #[validate(length(max = 100))]
     pub company_prices: Vec<CompanyPriceInput>,
+    /// Omitted keeps the saved value (new accounts: legacy day 10). Null clears it.
+    #[serde(default, deserialize_with = "nullable_patch")]
+    #[schema(value_type = Option<i16>, minimum = 1, maximum = 31)]
+    pub due_day: Option<Option<i16>>,
+    /// Omitted keeps the saved value (new accounts: 5). Integer from 1 to 31; null is rejected.
+    #[serde(default, deserialize_with = "nullable_patch")]
+    #[schema(value_type = i16, minimum = 1, maximum = 31)]
+    pub grace_days: Option<Option<i16>>,
+    /// Omitted keeps the saved value (new accounts: [3]). Distinct integers from 1 to 30; null is rejected.
+    #[serde(default, deserialize_with = "nullable_patch")]
+    #[schema(value_type = Vec<i16>)]
+    pub reminder_days_before_due: Option<Option<Vec<i16>>>,
+    /// Omitted keeps the saved value. Null clears it.
+    #[serde(default, deserialize_with = "nullable_patch")]
+    #[schema(value_type = Option<String>, max_length = 254)]
+    pub billing_contact_email: Option<Option<String>>,
+}
+
+fn nullable_patch<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
 }
 
 #[derive(Deserialize, ToSchema, Validate)]
