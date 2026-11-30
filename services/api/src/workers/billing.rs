@@ -4,6 +4,8 @@ use tokio::sync::watch;
 
 use crate::{app_state::AppState, config::BillingMailConfig, modules::billing::repository};
 
+mod issued_email;
+
 pub struct BillingWorker {
     state: AppState,
     http: Client,
@@ -88,8 +90,7 @@ impl BillingWorker {
         let email = job.recipient_email.as_deref().context(
             "billing reminder has no recipient: no explicit, contact or confirmed manager email",
         )?;
-        let (subject, body) = reminder_copy(job, mail);
-        send_via_notifications(&self.http, mail, email, &subject, &body, &job.kind, job.id).await
+        send_via_notifications(&self.http, mail, email, job).await
     }
 }
 
@@ -140,24 +141,35 @@ async fn send_via_notifications(
     http: &Client,
     mail: &BillingMailConfig,
     to: &str,
-    subject: &str,
-    text: &str,
-    kind: &str,
-    reminder_id: uuid::Uuid,
+    job: &repository::ReminderJob,
 ) -> anyhow::Result<()> {
     let url = format!("{}/v1/emails", mail.notifications_url);
+    let (subject, text) = reminder_copy(job, mail);
+    let html = (job.kind == "issued").then(|| {
+        let portal = mail.portal_url.trim_end_matches('/');
+        issued_email::render(
+            &job.account_name,
+            &format_dop(job.total_minor),
+            &job.due_on.format("%d/%m/%Y").to_string(),
+            &job.suspend_on.format("%d/%m/%Y").to_string(),
+            &job.transfer_memo,
+            portal,
+            portal,
+        )
+    });
     let response = http
         .post(&url)
         .header("X-Internal-Service-Token", &mail.service_token)
         .header("X-Yzy-Source-Service", "yzy-contracts-api")
-        .header("X-Correlation-Id", reminder_id.to_string())
-        .header("Idempotency-Key", format!("billing-reminder-{reminder_id}"))
+        .header("X-Correlation-Id", job.id.to_string())
+        .header("Idempotency-Key", format!("billing-reminder-{}", job.id))
         .json(&serde_json::json!({
             "product": mail.product,
             "to": [to],
             "subject": subject,
             "text": text,
-            "kind": format!("billing_{kind}"),
+            "html": html,
+            "kind": format!("billing_{}", job.kind),
         }))
         .send()
         .await

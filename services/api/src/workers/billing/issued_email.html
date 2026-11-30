@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tu factura de membresía está lista</title>
+</head>
+<body style="margin:0;padding:0;background:#F4F6FB;color:#10127A;font-family:'Mona Sans',Arial,sans-serif;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#F4F6FB;">
+    <tr><td align="center" style="padding:20px 12px;">
+      <!--[if mso]><table role="presentation" width="600" cellspacing="0" cellpadding="0"><tr><td><![endif]-->
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background:#FFFFFF;">
+        <tr><td bgcolor="#10127A" style="padding:28px 24px 36px;background:#10127A;color:#FFFFFF;border-top:5px solid #FF8722;">
+          <img src="{logo_url}" width="140" height="40" alt="YZY Labs" style="display:block;border:0;color:#FFFFFF;font-size:18px;font-weight:700;">
+          <p style="margin:30px 0 8px;color:#79D0F5;font-size:14px;font-weight:700;">YZY Contracts · Membresía</p>
+          <h1 style="margin:0;font-size:32px;line-height:1.12;font-weight:700;">Tu factura está lista</h1>
+          <p style="margin:12px 0 0;font-size:16px;line-height:1.5;">{account}</p>
+          <p style="margin:26px 0 4px;color:#FFFFFF;font-size:14px;">Total a pagar</p>
+          <p style="margin:0;color:#FF8722;font-size:36px;line-height:1.12;font-weight:700;overflow-wrap:anywhere;">{amount}</p>
+        </td></tr>
+        <tr><td style="padding:28px 24px 32px;">
+          <p style="margin:0 0 6px;color:#10127A;font-size:14px;font-weight:700;">Fecha límite de pago</p>
+          <p style="margin:0 0 20px;color:#10127A;font-size:24px;font-weight:700;">{due}</p>
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#F4F6FB;">
+            <tr><td style="padding:14px 16px;">
+              <p style="margin:0 0 6px;color:#10127A;font-size:14px;font-weight:700;">Concepto de transferencia</p>
+              <p style="margin:0;color:#10127A;font-size:14px;line-height:1.5;word-break:break-all;">{reference}</p>
+            </td></tr>
+          </table>
+          <p style="margin:20px 0 24px;color:#10127A;font-size:15px;line-height:1.5;">El servicio se bloquea el <strong>{blocked}</strong> si no hay un pago confirmado o en revisión.</p>
+          <table role="presentation" cellspacing="0" cellpadding="0">
+            <tr><td bgcolor="#FF8722" style="background:#FF8722;border-radius:8px;mso-padding-alt:14px 20px;">
+              <a href="{billing_url}" style="display:inline-block;padding:14px 20px;color:#10127A;font-size:16px;font-weight:700;text-decoration:none;mso-padding-alt:0;">Abrir Facturación</a>
+            </td></tr>
+          </table>
+        </td></tr>
+        <tr><td bgcolor="#F4F6FB" style="padding:16px 24px;background:#F4F6FB;color:#10127A;font-size:13px;">
+          YZY Labs · Donde las cosas se hacen fáciles
+        </td></tr>
+      </table>
+      <!--[if mso]></td></tr></table><![endif]-->
+    </td></tr>
+  </table>
+</body>
+</html>
