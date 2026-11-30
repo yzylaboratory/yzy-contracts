@@ -38,8 +38,8 @@ mod tests {
         let html = render(
             "Prueba <Norte> & Sur",
             "RD$100.00",
-            "28/12/2026",
             "30/12/2026",
+            "31/12/2026",
             "YZY-\"123\"",
             "https://portal.example.test",
             "https://brand.example.test",
@@ -48,7 +48,11 @@ mod tests {
         assert!(html.contains("Prueba &lt;Norte&gt; &amp; Sur"));
         assert!(html.contains("YZY-&quot;123&quot;"));
         assert!(html.contains("30/12/2026"));
-        assert!(html.contains("Fin del período de gracia: <strong>30/12/2026"));
+        assert!(
+            html.contains(
+                "Fin del período de gracia: <strong>31/12/2026 a las 12:00 a. m.</strong>"
+            )
+        );
         assert!(html.contains("https://portal.example.test/facturacion"));
         assert!(html.contains("https://brand.example.test/brand/yzy-labs-email.png"));
         assert!(html.contains("https://brand.example.test/brand/yizi-confirmar-email.png"));

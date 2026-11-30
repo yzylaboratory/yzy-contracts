@@ -104,28 +104,28 @@ fn reminder_copy(job: &repository::ReminderJob, mail: &BillingMailConfig) -> (St
         "issued" => (
             format!("Factura de membresía lista — {}", job.account_name),
             format!(
-                "Se emitió la factura de {} por {}.\nVence el {}.\nFin del período de gracia: {}.\nConcepto: {}\nPaga aquí: {}\n",
+                "Se emitió la factura de {} por {}.\nVence el {}.\nFin del período de gracia: {} a las 12:00 a. m. (hora de Santo Domingo).\nConcepto: {}\nPaga aquí: {}\n",
                 job.account_name, amount, due, grace_end, job.transfer_memo, link
             ),
         ),
         "reminder" => (
             format!("Recordatorio de pago — {}", job.account_name),
             format!(
-                "Tu membresía de {} tiene un pago pendiente de {}.\nVence el {}.\nFin del período de gracia: {}.\nPaga aquí: {}\n",
+                "Tu membresía de {} tiene un pago pendiente de {}.\nVence el {}.\nFin del período de gracia: {} a las 12:00 a. m. (hora de Santo Domingo).\nPaga aquí: {}\n",
                 job.account_name, amount, due, grace_end, link
             ),
         ),
         "due" => (
             format!("Vence hoy — {}", job.account_name),
             format!(
-                "Hoy vence el pago de {} por {}.\nFin del período de gracia: {}.\nSi ya transferiste, reporta la referencia en Membresía.\n{}\n",
+                "Hoy vence el pago de {} por {}.\nFin del período de gracia: {} a las 12:00 a. m. (hora de Santo Domingo).\nSi ya transferiste, reporta la referencia en Membresía.\n{}\n",
                 job.account_name, amount, grace_end, link
             ),
         ),
         _ => (
             format!("Pago vencido — {}", job.account_name),
             format!(
-                "El pago de {} por {} está vencido (vencía el {}).\nFin del período de gracia: {}.\n{}\n",
+                "El pago de {} por {} está vencido (vencía el {}).\nFin del período de gracia: {} a las 12:00 a. m. (hora de Santo Domingo).\n{}\n",
                 job.account_name, amount, due, grace_end, link
             ),
         ),
@@ -133,9 +133,7 @@ fn reminder_copy(job: &repository::ReminderJob, mail: &BillingMailConfig) -> (St
 }
 
 fn grace_end_label(job: &repository::ReminderJob) -> String {
-    (job.suspend_on - chrono::Days::new(1))
-        .format("%d/%m/%Y")
-        .to_string()
+    job.suspend_on.format("%d/%m/%Y").to_string()
 }
 
 fn format_dop(minor: i64) -> String {
@@ -219,14 +217,13 @@ mod tests {
     }
 
     #[test]
-    fn every_notice_states_the_last_day_of_grace() {
+    fn every_notice_states_when_the_grace_period_ends() {
         for kind in ["issued", "reminder", "due", "overdue"] {
             let (_, body) = reminder_copy(&job(kind), &mail());
             assert!(
-                body.contains("Fin del período de gracia: 15/12/2026"),
+                body.contains("Fin del período de gracia: 16/12/2026 a las 12:00 a. m."),
                 "{kind}: {body}"
             );
-            assert!(!body.contains("16/12/2026"), "{kind}: {body}");
         }
     }
 }
