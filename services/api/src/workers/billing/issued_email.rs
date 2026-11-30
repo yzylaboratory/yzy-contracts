@@ -16,6 +16,7 @@ pub(super) fn render(
         reference = escape_html(reference),
         billing_url = escape_html(&format!("{portal}/facturacion")),
         logo_url = escape_html(&format!("{brand_base}/brand/yzy-labs-email.png")),
+        yizi_url = escape_html(&format!("{brand_base}/brand/yizi-confirmar-email.png")),
     )
 }
 
@@ -50,5 +51,6 @@ mod tests {
         assert!(html.contains("31/12/2026"));
         assert!(html.contains("https://portal.example.test/facturacion"));
         assert!(html.contains("https://brand.example.test/brand/yzy-labs-email.png"));
+        assert!(html.contains("https://brand.example.test/brand/yizi-confirmar-email.png"));
     }
 }
