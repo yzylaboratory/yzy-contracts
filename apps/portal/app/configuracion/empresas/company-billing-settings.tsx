@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/arc/button/button";
 import { Input } from "@/components/arc/input/input";
 import { Select } from "@/components/arc/select/select";
@@ -77,8 +77,12 @@ function BillingSettingsForm({ accountId, account, onClose, onSaved }: {
   const [errors, setErrors] = useState<BillingSettingsErrors>({});
   const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState(false);
+  const [dueDayPortal, setDueDayPortal] = useState<HTMLDialogElement | null>(null);
   const form = useRef<HTMLFormElement>(null);
   const sending = useRef(false);
+  const dueDayTrigger = useCallback((trigger: HTMLButtonElement | null) => {
+    setDueDayPortal(trigger?.closest("dialog") ?? null);
+  }, []);
 
   function change(patch: Partial<BillingSettingsDraft>, key: keyof BillingSettingsDraft) {
     setDraft(current => ({ ...current, ...patch }));
@@ -114,6 +118,7 @@ function BillingSettingsForm({ accountId, account, onClose, onSaved }: {
     <form ref={form} className={styles.form} onSubmit={event => void submit(event)} noValidate aria-label="Configuración de facturación">
       <div className={local.fields}>
         <Select
+          ref={dueDayTrigger} portalContainer={dueDayPortal}
           name="due_day" label="Día de vencimiento" required disabled={busy}
           value={draft.dueDay} options={dueDayOptions} error={errors.dueDay}
           description="Día del mes en que vence la factura."
