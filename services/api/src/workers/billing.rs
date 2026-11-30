@@ -190,6 +190,10 @@ async fn send_via_notifications(
 mod tests {
     use chrono::NaiveDate;
     use uuid::Uuid;
+    use wiremock::{
+        Mock, MockServer, ResponseTemplate,
+        matchers::{header, method, path},
+    };
 
     use super::*;
 
@@ -225,5 +229,37 @@ mod tests {
                 "{kind}: {body}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn issued_notice_sends_branded_html_and_plain_text() {
+        let server = MockServer::start().await;
+        let mut mail = mail();
+        mail.notifications_url = server.uri();
+        Mock::given(method("POST"))
+            .and(path("/v1/emails"))
+            .and(header("X-Internal-Service-Token", "token"))
+            .and(header(
+                "Idempotency-Key",
+                format!("billing-reminder-{}", Uuid::nil()),
+            ))
+            .respond_with(ResponseTemplate::new(202))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        send_via_notifications(&Client::new(), &mail, "cobros@example.test", &job("issued"))
+            .await
+            .unwrap();
+
+        let requests = server.received_requests().await.unwrap();
+        let payload: serde_json::Value = serde_json::from_slice(&requests[0].body).unwrap();
+        assert_eq!(payload["to"], serde_json::json!(["cobros@example.test"]));
+        assert_eq!(payload["kind"], "billing_issued");
+        let html = payload["html"].as_str().unwrap();
+        assert!(html.contains("yizi-confirmar-email.png"));
+        assert!(html.contains("16/12/2026 a las 12:00 a. m."));
+        assert!(html.contains("https://portal.example.test/facturacion"));
+        assert!(payload["text"].as_str().unwrap().contains("YZY-memo"));
     }
 }

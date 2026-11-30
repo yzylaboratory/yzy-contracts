@@ -37,12 +37,28 @@ test("default due day and empty email serialize as null", () => {
   assert.equal(result.value.billing_contact_email, null);
 });
 
+test("accepts the last billing day and a 254-character email", () => {
+  const email = `${"a".repeat(64)}@${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(57)}.com`;
+  const result = parseBillingSettings({
+    dueDay: "31", graceDays: "31", reminderDays: "1, 30", contactEmail: email,
+  });
+  assert.equal(email.length, 254);
+  assert.deepEqual(result.value, {
+    due_day: 31,
+    grace_days: 31,
+    reminder_days_before_due: [1, 30],
+    billing_contact_email: email,
+  });
+  assert.ok(parseBillingSettings({ ...valid, contactEmail: `a${email}` }).errors?.contactEmail);
+});
+
 test("invalid inputs are rejected per field", () => {
   const cases = [
     [{ dueDay: "0" }, "dueDay"],
     [{ dueDay: "32" }, "dueDay"],
     [{ graceDays: "0" }, "graceDays"],
     [{ graceDays: "1.5" }, "graceDays"],
+    [{ reminderDays: "0" }, "reminderDays"],
     [{ reminderDays: "31" }, "reminderDays"],
     [{ reminderDays: "7, 7" }, "reminderDays"],
     [{ reminderDays: "abc" }, "reminderDays"],
@@ -79,4 +95,15 @@ test("body keeps existing companies, prices and manager", () => {
 test("missing API fields fall back to model defaults in the draft", () => {
   const draft = billingSettingsDraft({ id: "a", name: "n", manager_user_id: "u", starts_on: "2026-01-01", monthly_total_minor: 0, companies: [] });
   assert.deepEqual(draft, { dueDay: "default", graceDays: "5", reminderDays: "3", contactEmail: "" });
+});
+
+test("the draft preserves saved values and displays a cleared email as empty", () => {
+  const saved = {
+    id: "a", name: "n", manager_user_id: "u", starts_on: "2026-01-01", monthly_total_minor: 0, companies: [],
+    due_day: 31, grace_days: 2, reminder_days_before_due: [], billing_contact_email: "cobros@example.com",
+  };
+  assert.deepEqual(billingSettingsDraft(saved), {
+    dueDay: "31", graceDays: "2", reminderDays: "", contactEmail: "cobros@example.com",
+  });
+  assert.equal(billingSettingsDraft({ ...saved, billing_contact_email: null }).contactEmail, "");
 });

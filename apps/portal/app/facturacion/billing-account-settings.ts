@@ -31,52 +31,59 @@ function integerInRange(raw: string, min: number, max: number) {
 
 /** Builds the draft shown in the form from a stored account. Missing fields (API not yet deployed) use the model defaults. */
 export function billingSettingsDraft(account: BillingAccount): BillingSettingsDraft {
+  const {
+    due_day,
+    grace_days = defaultGraceDays,
+    reminder_days_before_due = defaultReminderDays,
+    billing_contact_email = "",
+  } = account;
   return {
-    dueDay: account.due_day == null ? defaultOption : String(account.due_day),
-    graceDays: String(account.grace_days ?? defaultGraceDays),
-    reminderDays: (account.reminder_days_before_due ?? defaultReminderDays).join(", "),
-    contactEmail: account.billing_contact_email ?? "",
+    dueDay: due_day == null ? defaultOption : String(due_day),
+    graceDays: String(grace_days),
+    reminderDays: reminder_days_before_due.join(", "),
+    contactEmail: billing_contact_email === null ? "" : billing_contact_email,
   };
+}
+
+function parseReminderDays(value: string): { days: number[]; error?: string } {
+  const tokens = value.split(/[\s,;]+/u).filter(Boolean);
+  const days: number[] = [];
+  for (const token of tokens) {
+    const day = integerInRange(token, 1, 30);
+    if (day === null) {
+      return { days, error: "Usa números del 1 al 30 separados por coma." };
+    }
+    if (days.includes(day)) {
+      return { days, error: "No repitas un recordatorio." };
+    }
+    days.push(day);
+  }
+  return { days };
+}
+
+function validBillingEmail(email: string) {
+  return email.length <= 254 && (email === "" || emailPattern.test(email));
 }
 
 export function parseBillingSettings(draft: BillingSettingsDraft): { value: BillingSettingsParsed } | { errors: BillingSettingsErrors } {
   const errors: BillingSettingsErrors = {};
-
-  let due_day: number | null = null;
-  if (draft.dueDay !== defaultOption) {
-    due_day = integerInRange(draft.dueDay, 1, 31);
-    if (due_day === null) errors.dueDay = "Elige un día del 1 al 31.";
-  }
+  const due_day = integerInRange(draft.dueDay, 1, 31);
+  if (due_day === null && draft.dueDay !== defaultOption) errors.dueDay = "Elige un día del 1 al 31.";
 
   const grace_days = integerInRange(draft.graceDays.trim(), 1, 31);
   if (grace_days === null) errors.graceDays = "Escribe un número de días del 1 al 31.";
 
-  const tokens = draft.reminderDays.split(/[\s,;]+/u).filter(Boolean);
-  const reminder_days_before_due: number[] = [];
-  let reminderError = "";
-  for (const token of tokens) {
-    const day = integerInRange(token, 1, 30);
-    if (day === null) {
-      reminderError = "Usa números del 1 al 30 separados por coma.";
-      break;
-    }
-    if (reminder_days_before_due.includes(day)) {
-      reminderError = "No repitas un recordatorio.";
-      break;
-    }
-    reminder_days_before_due.push(day);
-  }
-  if (reminderError) errors.reminderDays = reminderError;
-
+  const reminders = parseReminderDays(draft.reminderDays);
+  if (reminders.error) errors.reminderDays = reminders.error;
   const email = draft.contactEmail.trim();
-  if (email.length > 254 || (email && !emailPattern.test(email))) errors.contactEmail = "Escribe un correo válido o déjalo vacío.";
+  if (!validBillingEmail(email)) errors.contactEmail = "Escribe un correo válido o déjalo vacío.";
 
   if (Object.keys(errors).length) return { errors };
   return {
     value: {
       due_day,
       grace_days: grace_days as number,
-      reminder_days_before_due,
+      reminder_days_before_due: reminders.days,
       billing_contact_email: email || null,
     },
   };

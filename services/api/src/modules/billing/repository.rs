@@ -435,10 +435,7 @@ fn resolve_schedule(
         reminder_days_before_due: vec![3],
         billing_contact_email: None,
     });
-    let due_day = match input.due_day {
-        None => current.due_day,
-        Some(due_day) => due_day,
-    };
+    let due_day = input.due_day.unwrap_or(current.due_day);
     if due_day.is_some_and(|day| !(1..=31).contains(&day)) {
         return Err(ApiError::Validation(
             "El día de vencimiento debe estar entre 1 y 31.".to_owned(),
@@ -463,25 +460,34 @@ fn resolve_schedule(
             ));
         }
     };
-    let billing_contact_email = match &input.billing_contact_email {
-        None => current.billing_contact_email,
-        Some(None) => None,
-        Some(Some(email)) => {
-            let email = email.trim();
-            if !valid_email(email) {
-                return Err(ApiError::Validation(
-                    "Escribe un correo de cobro válido.".to_owned(),
-                ));
-            }
-            Some(email.to_owned())
-        }
-    };
+    let billing_contact_email =
+        resolve_billing_contact(&input.billing_contact_email, current.billing_contact_email)?;
     Ok(BillingSchedule {
         due_day,
         grace_days,
         reminder_days_before_due,
         billing_contact_email,
     })
+}
+
+fn resolve_billing_contact(
+    update: &Option<Option<String>>,
+    current: Option<String>,
+) -> Result<Option<String>, ApiError> {
+    match update {
+        None => Ok(current),
+        Some(None) => Ok(None),
+        Some(Some(email)) => {
+            let email = email.trim();
+            if valid_email(email) {
+                Ok(Some(email.to_owned()))
+            } else {
+                Err(ApiError::Validation(
+                    "Escribe un correo de cobro válido.".to_owned(),
+                ))
+            }
+        }
+    }
 }
 
 fn valid_reminder_days(days: &[i16]) -> bool {
