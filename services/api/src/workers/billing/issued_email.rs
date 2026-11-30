@@ -2,7 +2,7 @@ pub(super) fn render(
     account: &str,
     amount: &str,
     due: &str,
-    blocked: &str,
+    grace_end: &str,
     reference: &str,
     portal: &str,
     brand_base: &str,
@@ -12,7 +12,7 @@ pub(super) fn render(
         account = escape_html(account),
         amount = escape_html(amount),
         due = escape_html(due),
-        blocked = escape_html(blocked),
+        grace_end = escape_html(grace_end),
         reference = escape_html(reference),
         billing_url = escape_html(&format!("{portal}/facturacion")),
         logo_url = escape_html(&format!("{brand_base}/brand/yzy-labs-email.png")),
@@ -38,8 +38,8 @@ mod tests {
         let html = render(
             "Prueba <Norte> & Sur",
             "RD$100.00",
+            "28/12/2026",
             "30/12/2026",
-            "31/12/2026",
             "YZY-\"123\"",
             "https://portal.example.test",
             "https://brand.example.test",
@@ -48,7 +48,7 @@ mod tests {
         assert!(html.contains("Prueba &lt;Norte&gt; &amp; Sur"));
         assert!(html.contains("YZY-&quot;123&quot;"));
         assert!(html.contains("30/12/2026"));
-        assert!(html.contains("31/12/2026"));
+        assert!(html.contains("Fin del período de gracia: <strong>30/12/2026"));
         assert!(html.contains("https://portal.example.test/facturacion"));
         assert!(html.contains("https://brand.example.test/brand/yzy-labs-email.png"));
         assert!(html.contains("https://brand.example.test/brand/yizi-confirmar-email.png"));

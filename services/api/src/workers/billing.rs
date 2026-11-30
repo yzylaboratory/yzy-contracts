@@ -97,39 +97,45 @@ impl BillingWorker {
 fn reminder_copy(job: &repository::ReminderJob, mail: &BillingMailConfig) -> (String, String) {
     let amount = format_dop(job.total_minor);
     let due = job.due_on.format("%d/%m/%Y");
-    let blocked = job.suspend_on.format("%d/%m/%Y");
+    let grace_end = grace_end_label(job);
     let portal = mail.portal_url.trim_end_matches('/');
     let link = format!("{portal}/facturacion");
     match job.kind.as_str() {
         "issued" => (
             format!("Factura de membresía lista — {}", job.account_name),
             format!(
-                "Se emitió la factura de {} por {}.\nVence el {}.\nEl servicio se bloquea el {} si no hay pago confirmado o en revisión.\nConcepto: {}\nPaga aquí: {}\n",
-                job.account_name, amount, due, blocked, job.transfer_memo, link
+                "Se emitió la factura de {} por {}.\nVence el {}.\nFin del período de gracia: {}.\nConcepto: {}\nPaga aquí: {}\n",
+                job.account_name, amount, due, grace_end, job.transfer_memo, link
             ),
         ),
         "reminder" => (
             format!("Recordatorio de pago — {}", job.account_name),
             format!(
-                "Tu membresía de {} tiene un pago pendiente de {}.\nVence el {}.\nEl servicio se bloquea el {} si no hay pago confirmado o en revisión.\nPaga aquí: {}\n",
-                job.account_name, amount, due, blocked, link
+                "Tu membresía de {} tiene un pago pendiente de {}.\nVence el {}.\nFin del período de gracia: {}.\nPaga aquí: {}\n",
+                job.account_name, amount, due, grace_end, link
             ),
         ),
         "due" => (
             format!("Vence hoy — {}", job.account_name),
             format!(
-                "Hoy vence el pago de {} por {}.\nEl servicio se bloquea el {} si no hay pago confirmado o en revisión.\nSi ya transferiste, reporta la referencia en Membresía.\n{}\n",
-                job.account_name, amount, blocked, link
+                "Hoy vence el pago de {} por {}.\nFin del período de gracia: {}.\nSi ya transferiste, reporta la referencia en Membresía.\n{}\n",
+                job.account_name, amount, grace_end, link
             ),
         ),
         _ => (
             format!("Pago vencido — {}", job.account_name),
             format!(
-                "El pago de {} por {} está vencido (vencía el {}).\nEl servicio se bloquea el {} si no hay pago confirmado o en revisión.\n{}\n",
-                job.account_name, amount, due, blocked, link
+                "El pago de {} por {} está vencido (vencía el {}).\nFin del período de gracia: {}.\n{}\n",
+                job.account_name, amount, due, grace_end, link
             ),
         ),
     }
+}
+
+fn grace_end_label(job: &repository::ReminderJob) -> String {
+    (job.suspend_on - chrono::Days::new(1))
+        .format("%d/%m/%Y")
+        .to_string()
 }
 
 fn format_dop(minor: i64) -> String {
@@ -151,7 +157,7 @@ async fn send_via_notifications(
             &job.account_name,
             &format_dop(job.total_minor),
             &job.due_on.format("%d/%m/%Y").to_string(),
-            &job.suspend_on.format("%d/%m/%Y").to_string(),
+            &grace_end_label(job),
             &job.transfer_memo,
             portal,
             portal,
@@ -213,11 +219,14 @@ mod tests {
     }
 
     #[test]
-    fn every_notice_states_the_real_block_date_not_a_fixed_day() {
+    fn every_notice_states_the_last_day_of_grace() {
         for kind in ["issued", "reminder", "due", "overdue"] {
             let (_, body) = reminder_copy(&job(kind), &mail());
-            assert!(body.contains("16/12/2026"), "{kind}: {body}");
-            assert!(!body.contains("día 15"), "{kind}: {body}");
+            assert!(
+                body.contains("Fin del período de gracia: 15/12/2026"),
+                "{kind}: {body}"
+            );
+            assert!(!body.contains("16/12/2026"), "{kind}: {body}");
         }
     }
 }
