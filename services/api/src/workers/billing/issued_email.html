@@ -3,43 +3,66 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="supported-color-schemes" content="light">
+  <style>
+    :root {{ color-scheme:only light; supported-color-schemes:light; }}
+    @media (prefers-color-scheme:dark) {{
+      .brand-paper {{ background-color:#F4F6FB !important; }}
+      .brand-white {{ background-color:#FFFFFF !important; }}
+      .brand-cover {{ background-color:#10127A !important; color:#FFFFFF !important; }}
+      .brand-light-ink {{ color:#FFFFFF !important; }}
+      .brand-navy-ink {{ color:#10127A !important; }}
+      .brand-sky-ink {{ color:#79D0F5 !important; }}
+      .brand-orange-ink {{ color:#FF8722 !important; }}
+      .brand-button {{ background-color:#FF8722 !important; }}
+    }}
+    [data-ogsb] .brand-paper {{ background-color:#F4F6FB !important; }}
+    [data-ogsb] .brand-white {{ background-color:#FFFFFF !important; }}
+    [data-ogsb] .brand-cover {{ background-color:#10127A !important; }}
+    [data-ogsb] .brand-button {{ background-color:#FF8722 !important; }}
+    [data-ogsc] .brand-light-ink {{ color:#FFFFFF !important; }}
+    [data-ogsc] .brand-navy-ink {{ color:#10127A !important; }}
+    [data-ogsc] .brand-sky-ink {{ color:#79D0F5 !important; }}
+    [data-ogsc] .brand-orange-ink {{ color:#FF8722 !important; }}
+  </style>
   <title>Tu factura de membresía está lista</title>
 </head>
-<body style="margin:0;padding:0;background:#F4F6FB;color:#10127A;font-family:'Mona Sans',Arial,sans-serif;">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#F4F6FB;">
+<body class="brand-paper brand-navy-ink" style="margin:0;padding:0;background:#F4F6FB;color:#10127A;font-family:'Mona Sans',Arial,sans-serif;">
+  <table class="brand-paper" role="presentation" width="100%" cellspacing="0" cellpadding="0" bgcolor="#F4F6FB" style="background:#F4F6FB;">
     <tr><td align="center" style="padding:20px 12px;">
       <!--[if mso]><table role="presentation" width="600" cellspacing="0" cellpadding="0"><tr><td><![endif]-->
-      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background:#FFFFFF;">
-        <tr><td bgcolor="#10127A" style="padding:28px 24px 36px;background:#10127A;color:#FFFFFF;border-top:5px solid #FF8722;">
+      <table class="brand-white" role="presentation" width="100%" cellspacing="0" cellpadding="0" bgcolor="#FFFFFF" style="max-width:600px;background:#FFFFFF;">
+        <tr><td class="brand-cover brand-light-ink" bgcolor="#10127A" style="padding:28px 24px 36px;background:#10127A;color:#FFFFFF;border-top:5px solid #FF8722;">
           <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
             <tr>
-              <td valign="middle"><img src="{logo_url}" width="140" height="40" alt="YZY Labs" style="display:block;border:0;color:#FFFFFF;font-size:18px;font-weight:700;"></td>
-              <td width="74" align="right"><img src="{yizi_url}" width="74" height="96" alt="yizi" style="display:block;border:0;color:#FFFFFF;"></td>
+              <td valign="middle"><img class="brand-light-ink" src="{logo_url}" width="140" height="40" alt="YZY Labs" style="display:block;border:0;color:#FFFFFF;font-size:18px;font-weight:700;"></td>
+              <td width="74" align="right"><img class="brand-light-ink" src="{yizi_url}" width="74" height="96" alt="yizi" style="display:block;border:0;color:#FFFFFF;"></td>
             </tr>
           </table>
-          <p style="margin:22px 0 8px;color:#79D0F5;font-size:14px;font-weight:700;">YZY Contracts · Membresía</p>
-          <h1 style="margin:0;font-size:32px;line-height:1.12;font-weight:700;">Tu factura está lista</h1>
-          <p style="margin:12px 0 0;font-size:16px;line-height:1.5;">{account}</p>
-          <p style="margin:26px 0 4px;color:#FFFFFF;font-size:14px;">Total a pagar</p>
-          <p style="margin:0;color:#FF8722;font-size:36px;line-height:1.12;font-weight:700;overflow-wrap:anywhere;">{amount}</p>
+          <p class="brand-sky-ink" style="margin:22px 0 8px;color:#79D0F5;font-size:14px;font-weight:700;">YZY Contracts · Membresía</p>
+          <h1 class="brand-light-ink" style="margin:0;font-size:32px;line-height:1.12;font-weight:700;">Tu factura está lista</h1>
+          <p class="brand-light-ink" style="margin:12px 0 0;color:#FFFFFF;font-size:16px;line-height:1.5;">{account}</p>
+          <p class="brand-light-ink" style="margin:26px 0 4px;color:#FFFFFF;font-size:14px;">Total a pagar</p>
+          <p class="brand-orange-ink" style="margin:0;color:#FF8722;font-size:36px;line-height:1.12;font-weight:700;overflow-wrap:anywhere;">{amount}</p>
         </td></tr>
-        <tr><td style="padding:28px 24px 32px;">
-          <p style="margin:0 0 6px;color:#10127A;font-size:14px;font-weight:700;">Fecha límite de pago</p>
-          <p style="margin:0 0 20px;color:#10127A;font-size:24px;font-weight:700;">{due}</p>
-          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#F4F6FB;">
+        <tr><td class="brand-white brand-navy-ink" bgcolor="#FFFFFF" style="padding:28px 24px 32px;background:#FFFFFF;color:#10127A;">
+          <p class="brand-navy-ink" style="margin:0 0 6px;color:#10127A;font-size:14px;font-weight:700;">Fecha límite de pago</p>
+          <p class="brand-navy-ink" style="margin:0 0 20px;color:#10127A;font-size:24px;font-weight:700;">{due}</p>
+          <table class="brand-paper" role="presentation" width="100%" cellspacing="0" cellpadding="0" bgcolor="#F4F6FB" style="background:#F4F6FB;">
             <tr><td style="padding:14px 16px;">
-              <p style="margin:0 0 6px;color:#10127A;font-size:14px;font-weight:700;">Concepto de transferencia</p>
-              <p style="margin:0;color:#10127A;font-size:14px;line-height:1.5;word-break:break-all;">{reference}</p>
+              <p class="brand-navy-ink" style="margin:0 0 6px;color:#10127A;font-size:14px;font-weight:700;">Concepto de transferencia</p>
+              <p class="brand-navy-ink" style="margin:0;color:#10127A;font-size:14px;line-height:1.5;word-break:break-all;">{reference}</p>
             </td></tr>
           </table>
-          <p style="margin:20px 0 24px;color:#10127A;font-size:15px;line-height:1.5;">Fin del período de gracia: <strong>{grace_end}</strong>.</p>
+          <p class="brand-navy-ink" style="margin:20px 0 24px;color:#10127A;font-size:15px;line-height:1.5;">Fin del período de gracia: <strong>{grace_end}</strong>.</p>
           <table role="presentation" cellspacing="0" cellpadding="0">
-            <tr><td bgcolor="#FF8722" style="background:#FF8722;border-radius:8px;mso-padding-alt:14px 20px;">
-              <a href="{billing_url}" style="display:inline-block;padding:14px 20px;color:#10127A;font-size:16px;font-weight:700;text-decoration:none;mso-padding-alt:0;">Abrir Facturación</a>
+            <tr><td class="brand-button" bgcolor="#FF8722" style="background:#FF8722;border-radius:8px;mso-padding-alt:14px 20px;">
+              <a class="brand-navy-ink" href="{billing_url}" style="display:inline-block;padding:14px 20px;color:#10127A;font-size:16px;font-weight:700;text-decoration:none;mso-padding-alt:0;">Abrir Facturación</a>
             </td></tr>
           </table>
         </td></tr>
-        <tr><td bgcolor="#F4F6FB" style="padding:16px 24px;background:#F4F6FB;color:#10127A;font-size:13px;">
+        <tr><td class="brand-paper brand-navy-ink" bgcolor="#F4F6FB" style="padding:16px 24px;background:#F4F6FB;color:#10127A;font-size:13px;">
           YZY Labs · Donde las cosas se hacen fáciles
         </td></tr>
       </table>
