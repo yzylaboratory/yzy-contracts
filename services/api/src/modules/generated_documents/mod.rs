@@ -339,7 +339,10 @@ fn validate_individual_document(body: &SaveDocument) -> Result<(), ApiError> {
     if body.client_id.is_some()
         && (body.operation_id.is_some()
             || body.company.is_none()
-            || body.document_type.as_deref() != Some("carta_saldo")
+            || !body
+                .document_type
+                .as_deref()
+                .is_some_and(clients::is_catalog_document_type)
             || body.format == DocumentFormat::Email)
     {
         return Err(invalid("client_id"));

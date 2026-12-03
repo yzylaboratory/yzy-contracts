@@ -4,8 +4,10 @@ import { useEffect, useState } from "react";
 import { clientErrorMessage, getClient, type Client } from "@/app/clientes/clients-api";
 import { usePortalAccess } from "@/lib/portal-access";
 
-export type ClientDocumentSelection = { companyId: string; clientId: string; type: "carta_saldo" };
-export type ClientDocumentContext = { client: Client; companyId: string; type: "carta_saldo"; standalone: true };
+import type { DocumentType } from "@/app/contratos/document-catalog";
+
+export type ClientDocumentSelection = { companyId: string; clientId: string; type: DocumentType };
+export type ClientDocumentContext = { client: Client; companyId: string; type: DocumentType; standalone: true };
 
 type Result = { kind: "ready"; data: ClientDocumentContext } | { kind: "error"; message: string };
 

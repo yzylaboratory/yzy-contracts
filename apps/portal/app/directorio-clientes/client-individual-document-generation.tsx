@@ -12,6 +12,9 @@ import { usePortalAccess, canManageCompanyBilling, type AccessCompany } from "@/
 import { clientDirectoryRecordHref, generateFromClientHref } from "@/app/clientes/client-paths";
 import { clientErrorMessage, getClient, type Client } from "@/app/clientes/clients-api";
 import { listDocumentTemplates, resolveDocumentTemplate } from "@/app/clientes/operation-templates";
+import { DOCUMENT_TYPES, type DocumentType } from "@/app/contratos/document-catalog";
+import { expedienteDocumentGroups } from "@/app/clientes/expediente-document-groups";
+import { ExpedienteDocumentAccordion } from "@/app/clientes/expediente-document-accordion";
 import { DocumentsRowsSkeleton } from "@/app/clientes/clients-skeleton";
 import styles from "@/app/clientes/clients.module.css";
 
@@ -42,7 +45,7 @@ function GenerationOptions({ accountId, clientId, companies, activeCompanyId }: 
   const [clientAttempt, setClientAttempt] = useState(0);
   const [client, setClient] = useState<Client>();
   const [clientFailure, setClientFailure] = useState<string>();
-  const [request, setRequest] = useState(false);
+  const [request, setRequest] = useState<DocumentType>();
   const [selectedCompanyId, setSelectedCompanyId] = useState<string>();
   const [failure, setFailure] = useState<{ message: string; missingTemplate?: boolean }>();
   const companyId = companies.find(company => company.id === (selectedCompanyId ?? activeCompanyId))?.id
@@ -66,23 +69,23 @@ function GenerationOptions({ accountId, clientId, companies, activeCompanyId }: 
   useEffect(() => {
     if (!request || !companyId || !client) return;
     const controller = new AbortController();
-    listDocumentTemplates(accountId, companyId, "carta_saldo", controller.signal)
+    listDocumentTemplates(accountId, companyId, request, controller.signal)
       .then(templates => {
         if (controller.signal.aborted) return;
-        const resolved = resolveDocumentTemplate(templates, accountId, companyId, "carta_saldo");
+        const resolved = resolveDocumentTemplate(templates, accountId, companyId, request);
         if (resolved.kind === "ready") {
-          router.push(generateFromClientHref(resolved.contract.id, companyId, client.id, "carta_saldo"));
+          router.push(generateFromClientHref(resolved.contract.id, companyId, client.id, request));
           return;
         }
         setFailure(resolved.kind === "missing"
-          ? { message: "La empresa necesita una plantilla de Word compatible con la carta de saldo.", missingTemplate: true }
-          : { message: "Hay varias plantillas compatibles. Revisa las plantillas de la empresa para identificar la carta de saldo." });
-        setRequest(false);
+          ? { message: "La empresa necesita una plantilla de Word compatible con este documento.", missingTemplate: true }
+          : { message: "Hay varias plantillas compatibles. Revisa las plantillas de la empresa para identificar este documento." });
+        setRequest(undefined);
       })
       .catch(error => {
         if (!controller.signal.aborted) {
           setFailure({ message: clientErrorMessage(error, "No se pudo cargar la plantilla de Word.") });
-          setRequest(false);
+          setRequest(undefined);
         }
       });
     return () => controller.abort();
@@ -109,7 +112,7 @@ function GenerationOptions({ accountId, clientId, companies, activeCompanyId }: 
     <section className={styles.panel} aria-labelledby="individual-docs-title">
       <h2 id="individual-docs-title">Documento para {client.name}</h2>
       <Select label="Empresa emisora" name="company_id" value={companyId ?? ""} placeholder="Selecciona una empresa…"
-        options={companies.map(company => ({ value: company.id, label: company.name }))} disabled={request}
+        options={companies.map(company => ({ value: company.id, label: company.name }))} disabled={Boolean(request)}
         onValueChange={value => { setSelectedCompanyId(value); setFailure(undefined); }} />
       {failure && <p ref={failureNotice} className={styles.failure} role="alert" tabIndex={-1}>{failure.message}</p>}
       {canUploadTemplates && failure?.missingTemplate && (
@@ -117,17 +120,35 @@ function GenerationOptions({ accountId, clientId, companies, activeCompanyId }: 
           Cargar plantilla de Word
         </Link>
       )}
-      <ul className={styles.rows} role="list">
-        <li className={styles.directoryRow}>
-          <div className={styles.directoryIdentity}>
-            <FileText size={18} aria-hidden="true" />
-            <strong>Carta de saldo</strong>
-          </div>
-          <Button type="button" loading={request} disabled={request || !companyId} onClick={() => { setFailure(undefined); setRequest(true); }}>
-            {failure ? "Reintentar" : "Completar carta"}
-          </Button>
-        </li>
-      </ul>
+      <ExpedienteDocumentAccordion items={expedienteDocumentGroups.map(group => {
+        const documents = DOCUMENT_TYPES.filter(document => group.types.includes(document.id)
+          || (document.id === "venta_condicional_seguro" && group.types.includes("acto_seguro")));
+        const includesApplication = group.types.includes("solicitud_prestamo");
+        return {
+          title: group.title,
+          count: documents.length + Number(includesApplication),
+          content: <ul className={styles.rows}>
+            {includesApplication && <li className={styles.directoryRow}>
+              <div className={styles.directoryIdentity}>
+                <strong>Solicitud de préstamo</strong>
+                <span>Disponible desde un expediente.</span>
+              </div>
+              <Link className={styles.expedienteLink} href="/clientes">Ir a Expedientes</Link>
+            </li>}
+            {documents.map(({ id, label }) => <li key={id} className={styles.directoryRow}>
+              <div className={styles.directoryIdentity}>
+                <FileText size={18} aria-hidden="true" />
+                <strong>{label}</strong>
+              </div>
+              <Button type="button" variant="secondary" loading={request === id} disabled={Boolean(request) || !companyId}
+                aria-label={`Completar ${label}`}
+                onClick={() => { setFailure(undefined); setRequest(id); }}>
+                Completar
+              </Button>
+            </li>)}
+          </ul>,
+        };
+      })} />
     </section>
   );
 }

@@ -120,7 +120,7 @@ pub struct ArtifactMetadata {
     pub(super) company: Option<CompanySnapshot>,
     /// Client operation in the selected company, if this export uses an expediente.
     pub(super) operation_id: Option<Uuid>,
-    /// Client for a standalone Carta de saldo (Word or PDF). Requires a company and excludes operation_id.
+    /// Client for a standalone catalog document (Word or PDF). Requires a company and excludes operation_id.
     pub(super) client_id: Option<Uuid>,
     #[validate(length(min = 1, max = 64))]
     pub(super) document_type: Option<String>,

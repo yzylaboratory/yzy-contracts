@@ -5,6 +5,8 @@ mod history;
 mod loan_pdf;
 mod repository;
 
+pub(super) use documents::is_catalog_document_type;
+
 use axum::{Extension, Json, extract::State, http::StatusCode};
 use sqlx::{PgPool, Postgres, Transaction};
 use utoipa_axum::{router::OpenApiRouter, routes};

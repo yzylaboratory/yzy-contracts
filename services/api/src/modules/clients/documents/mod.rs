@@ -55,6 +55,10 @@ use super::{
     repository,
 };
 
+pub(in crate::modules) fn is_catalog_document_type(key: &str) -> bool {
+    TYPES.iter().any(|kind| kind.key() == key)
+}
+
 #[derive(Deserialize, Validate, IntoParams)]
 #[serde(deny_unknown_fields)]
 #[into_params(parameter_in = Query)]

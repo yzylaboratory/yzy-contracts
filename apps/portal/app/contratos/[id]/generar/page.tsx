@@ -20,7 +20,7 @@ export default async function GenerateDocumentPage({ params, searchParams }: Pag
     const type = getDocumentType(documentType);
     if (type && typeof operation === "string" && isRecordId(operation)) {
       selection = { companyId: company, clientId: client, operationId: operation, type: type.id };
-    } else if (type?.id === "carta_saldo" && operation === undefined) {
+    } else if (type && operation === undefined) {
       clientSelection = { companyId: company, clientId: client, type: type.id };
     }
   }

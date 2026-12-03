@@ -97,7 +97,7 @@ async fn individual_document_is_saved_and_downloadable_for_a_client_without_case
 
     payload.as_object_mut().unwrap().remove("operation_id");
     payload["client_id"] = json!(client_id);
-    payload["document_type"] = json!("entrega_documentos");
+    payload["document_type"] = json!("tipo_inexistente");
     let (status, error) =
         put_artifact(&app, owner, &fresh_path, &payload, PDF_MIME, PDF_BYTES).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
@@ -109,10 +109,14 @@ async fn individual_document_is_saved_and_downloadable_for_a_client_without_case
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
 
     payload["company"] = snapshot;
+    payload["document_type"] = json!("entrega_documentos");
+    payload["contract_id"] =
+        app.create_contract(owner, "Entrega de documentos").await["id"].clone();
     let (status, second) =
         put_artifact(&app, owner, &fresh_path, &payload, PDF_MIME, PDF_BYTES).await;
     assert_eq!(status, StatusCode::CREATED, "{second}");
     assert_ne!(second["id"], saved["id"]);
+    assert_eq!(second["document_type"], "entrega_documentos");
     let (_, history) = app.get(owner, &history_path).await;
     assert_eq!(history["total"], 2);
     let (_, unrelated) = app

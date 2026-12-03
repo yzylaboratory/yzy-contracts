@@ -4591,7 +4591,7 @@ components:
           - string
           - 'null'
           format: uuid
-          description: Client for a standalone Carta de saldo (Word or PDF). Requires a company and excludes operation_id.
+          description: Client for a standalone catalog document (Word or PDF). Requires a company and excludes operation_id.
         company:
           oneOf:
           - $ref: '#/components/schemas/CompanySnapshot'

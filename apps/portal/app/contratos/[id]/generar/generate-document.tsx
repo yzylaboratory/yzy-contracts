@@ -58,7 +58,8 @@ import { PortalShell } from "@/components/portal-shell/portal-shell";
 import { useProductTour } from "@/components/product-tour/product-tour";
 import { DocumentCompanyPicker } from "./document-company-picker";
 import { isInsuranceIssuerField, useExpedienteContext, type OperationContext } from "./expediente-context";
-import { useStandaloneCartaContext } from "./standalone-carta-context";
+import { companyReferenceRanges } from "@/app/contratos/company-reference-ranges";
+import { useStandaloneDocumentContext } from "./standalone-document-context";
 import { useClientDocumentContext, type ClientDocumentContext, type ClientDocumentSelection } from "./use-client-document-context";
 import { useOperationContext, type OperationSelection } from "./use-operation-context";
 import { GenerateDocumentSkeleton } from "./generate-document-skeleton";
@@ -125,7 +126,7 @@ export function GenerateDocument({ contractId, selection, clientSelection, inval
     >
       {contextKind === "error" || contextKind === "invalid" || incompatible ? (
         <section className={styles.panel} aria-labelledby="expediente-error">
-          <h2 id="expediente-error">{clientSelection ? "No se pudo abrir la carta para este cliente" : "No se pudo abrir el documento del expediente"}</h2>
+          <h2 id="expediente-error">{clientSelection ? "No se pudo abrir el documento para este cliente" : "No se pudo abrir el documento del expediente"}</h2>
           <p className={styles.failure} role="alert">{incompatible ? "Elige un Word compatible con el tipo de documento y la empresa emisora." : (clientContext.kind === "error" || clientContext.kind === "invalid" ? clientContext.message : "message" in operation ? operation.message : "Revisa el expediente seleccionado.")}</p>
           {clientSelection && clientContext.kind === "error" && (
             <Button type="button" variant="secondary" onClick={() => clientContext.reload()}>Reintentar</Button>
@@ -200,28 +201,38 @@ function DocumentForm({ accountId, expediente, companyScope, sharedCompanyIds, c
   const caseOperation = caseContext?.operation;
   const standalone = Boolean(individual);
   const conditionalSalePlan = caseContext?.type === "venta_condicional" ? caseOperation?.financing : undefined;
-  const isInsuranceSale = expediente?.type === "venta_condicional_seguro";
+  const isInsuranceSale = caseContext?.type === "venta_condicional_seguro";
   const uppercaseValues = usesUppercaseDocumentData(expediente?.type ?? documentTypeFromName(title)?.id);
   const blankHandwrittenIdentity = expediente?.type === "venta_condicional";
-  const { markdown, fields } = useMemo(() => {
-    const result = buildContractTemplateFields(content, nativeVariables, expediente?.type, caseOperation?.vehicle);
-    if (!standalone) return result;
-    return { ...result, fields: result.fields.map(field => ({ ...field, label: cartaFieldLabels[field.key] ?? field.label })) };
-  }, [content, expediente?.type, caseOperation?.vehicle, nativeVariables, standalone]);
+  const { markdown, fields: wordFields } = useMemo(
+    () => buildContractTemplateFields(content, nativeVariables, expediente?.type, caseOperation?.vehicle),
+    [content, expediente?.type, caseOperation?.vehicle, nativeVariables],
+  );
+  const companyReferenceKeys = useMemo(() => standalone && catalogKey
+    ? [...new Set(companyReferenceRanges[catalogKey]?.map(({ key }) => key) ?? [])]
+    : [], [catalogKey, standalone]);
+  const fields = useMemo(() => {
+    if (!standalone) return wordFields;
+    const references = companyReferenceKeys.filter(key => !wordFields.some(field => field.key === key));
+    const extras = buildContractTemplateFields("", references.map(key => ({ key, occurrences: 1 }))).fields;
+    return [...wordFields, ...extras].map(field => ({ ...field, label: cartaFieldLabels[field.key] ?? field.label }));
+  }, [companyReferenceKeys, standalone, wordFields]);
   const { list: companyList, reload: reloadCompanies } = useCompanies(accountId);
   const effectiveCompanyScope = individual?.companyId ?? caseOperation?.company_id ?? companyScope ?? activeCompany?.id;
   const allowedCompanyIds = effectiveCompanyScope
     ? [effectiveCompanyScope].filter(id => !sharedCompanyIds || sharedCompanyIds.includes(id))
     : sharedCompanyIds;
-  const isInsuranceDocument = getDocumentType(expediente?.type)?.requiresInsuranceCompany === true;
+  const isInsuranceDocument = getDocumentType(caseContext?.type)?.requiresInsuranceCompany === true;
   const fieldKeys = useMemo(() => fields.map(field => field.key), [fields]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const expeditionContext = useExpedienteContext({
     expediente: caseContext, contractId, accountId, companies: companyList, fieldKeys, errors,
     onChange: key => clearError(`expediente-${key}`),
   });
-  const standaloneContext = useStandaloneCartaContext({
+  const standaloneContext = useStandaloneDocumentContext({
     client: individual?.client,
+    type: individual?.type,
+    fieldKeys,
     errors,
     onChange: key => { onDirty?.(true); clearError(`expediente-${key}`); },
   });
@@ -308,7 +319,7 @@ function DocumentForm({ accountId, expediente, companyScope, sharedCompanyIds, c
     (standalone || !(companyNotaryField(field.key) || companyWitnessField(field.key) || companyContractClauseField(field.key))) &&
     !(expediente && fixedDates.has(field.key)) &&
     !(isInsuranceSale && (field.key === "fecha_de_firma" || isInsuranceSaleCalculatedField(field.key))) &&
-    !(expediente?.type === "acto_seguro" && insuranceScheduleKeys.has(field.key)) &&
+    !(caseContext?.type === "acto_seguro" && insuranceScheduleKeys.has(field.key)) &&
     !(isInsuranceDocument && field.key === "cantidad_cuotas_seguro") &&
     !(caseContext && clientContractKeys.has(field.key)) &&
     !(blankHandwrittenIdentity && conditionalSaleHandwrittenKeys.has(field.key)) &&
@@ -331,7 +342,7 @@ function DocumentForm({ accountId, expediente, companyScope, sharedCompanyIds, c
     }
     if (usesCaseExtraordinary && isExtraordinaryPaymentField(key)) return [key, context.values[key] ?? ""];
     if (isInsuranceSale && (key === "fecha_de_firma" || isInsuranceSaleCalculatedField(key))) return [key, context.values[key] ?? ""];
-    if (expediente?.type === "acto_seguro" && insuranceScheduleKeys.has(key) || isInsuranceDocument && key === "cantidad_cuotas_seguro") {
+    if (caseContext?.type === "acto_seguro" && insuranceScheduleKeys.has(key) || isInsuranceDocument && key === "cantidad_cuotas_seguro") {
       return [key, context.values[key] ?? ""];
     }
     if (expediente && (isExpedienteField(key, expediente.type) || isInsuranceDocument && isInsuranceIssuerField(key) ||
@@ -518,12 +529,18 @@ function DocumentForm({ accountId, expediente, companyScope, sharedCompanyIds, c
         throw new NativeDocumentError("Los valores de empresa de este documento superan el tamaño permitido. Reduce los campos más largos.");
       }
       if (catalogKey && !selectedCompany) throw new NativeDocumentError("Selecciona una empresa para preparar el documento.");
-      const companyProfile = catalogKey && selectedCompany ? { name: selectedCompany.name, values: selectedCompany.values } : undefined;
+      const companyProfile = catalogKey && selectedCompany ? {
+        name: selectedCompany.name,
+        values: standalone ? {
+          ...selectedCompany.values,
+          ...Object.fromEntries(companyReferenceKeys.map(key => [key, values[key]])),
+        } : selectedCompany.values,
+      } : undefined;
       const artifactKey = JSON.stringify([nativeFormat, values, company, companyProfile, operationId]);
       await checkGenerationAccess(contractId, accountId, company?.id, operationId);
       const docType = expediente?.type ?? documentTypeFromName(title)?.id;
       const boldPagareDate = usesBoldNotarialDate(docType) || /^\s*pagar[eé]\b/i.test(title);
-      const prepare = () => prepareNativeDocument({ accountId, contractId, companyId: company?.id, companyProfile, operationId, sourceFormat, output: nativeFormat, markdown, fields, values, nativeVariables, allowIncomplete: output === "preview" && !standalone, conditionalSale: expediente?.type === "venta_condicional" || isInsuranceSale, uppercase: uppercaseValues, boldPagareDate, vehicle: caseOperation?.vehicle });
+      const prepare = () => prepareNativeDocument({ accountId, contractId, companyId: company?.id, companyProfile, operationId, sourceFormat, output: nativeFormat, markdown, fields: wordFields, values, nativeVariables, allowIncomplete: output === "preview" && !standalone, conditionalSale: expediente?.type === "venta_condicional" || isInsuranceSale, uppercase: uppercaseValues, boldPagareDate, vehicle: caseOperation?.vehicle });
       if (output === "preview") {
         const artifact = previewArtifact.current?.key === artifactKey ? previewArtifact.current.artifact : await prepare();
         if (!await isActiveAccount(accountId) || !mounted.current) return;
@@ -625,7 +642,7 @@ function DocumentForm({ accountId, expediente, companyScope, sharedCompanyIds, c
       <div className={styles.top}>
         <section className={`${styles.panel} ${styles.dataPanel}`} aria-labelledby="contract-data"
           data-tour={expediente && !compactTourFields ? "document-fields" : undefined}>
-          <h2 id="contract-data">{standalone ? "Datos de la carta" : "Datos del contrato"}</h2>
+          <h2 id="contract-data">{standalone ? "Datos del documento" : "Datos del contrato"}</h2>
           <fieldset className={styles.dataFields} disabled={busy !== null} aria-labelledby="contract-data">
             <DocumentCompanyPicker
               list={companies} selectedId={selectedCompany?.id} required={companyRequired} fixed={Boolean(effectiveCompanyScope)} busy={busy !== null}

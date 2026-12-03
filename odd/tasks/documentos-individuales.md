@@ -61,3 +61,6 @@ Riesgo: alto por la integridad histórica, permisos y concurrencia del guardado.
 - L8 (Open Graph antes de publicar): Los dominios `yzycontracts.yzylabs.dev` y `yzycontracts.yzylabs.com` obtuvieron 92/100 en OpenGraph.to. Las observaciones vigentes son de tipo TIP.
 
 - L9 (alcance de publicación): Randy pidió publicar en DEV. Se usa el pipeline de main y la aprobación de producción queda pendiente.
+
+- L10 (ampliación solicitada): «deben salirme todos los documentos no solo la carta de saldo». La pantalla usa las categorías de Expedientes y ofrece los 18 tipos del catálogo Word. La Solicitud de préstamo aparece con un acceso a Expedientes porque su plantilla oficial depende de la solicitud registrada. El formulario individual se basa en los campos de la plantilla seleccionada; los datos de saldo se piden exclusivamente en Carta de saldo. La migración amplía el historial de documentos individuales sin modificar la migración que ya corrió.
+- L11 (verificación de la ampliación): Pasaron la comprobación de tipos, 84 pruebas del portal y 26 pruebas de integración Rust. La prueba de historial cubre Carta de saldo, Entrega de documentos, exclusión de operación y rechazo de un tipo desconocido.
