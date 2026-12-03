@@ -3,22 +3,27 @@ import type { Operation } from "./clients-api";
 
 const contractDates = new Intl.DateTimeFormat("es-DO", { dateStyle: "medium", timeZone: "UTC" });
 
-export function clientsHref(page?: number, newExpediente = false) {
-  const params = new URLSearchParams();
-  if (page !== undefined) params.set("page", String(page));
-  if (newExpediente) params.set("nuevo", "1");
-  return params.size ? `/clientes?${params}` : "/clientes";
-}
-
-export function clientDirectoryHref(page?: number, create = false) {
+function directoryHref(path: string, page: number | undefined, create: boolean) {
   const params = new URLSearchParams();
   if (page !== undefined) params.set("page", String(page));
   if (create) params.set("nuevo", "1");
-  return params.size ? `/directorio-clientes?${params}` : "/directorio-clientes";
+  return params.size ? `${path}?${params}` : path;
+}
+
+export function clientsHref(page?: number, newExpediente = false) {
+  return directoryHref("/clientes", page, newExpediente);
+}
+
+export function clientDirectoryHref(page?: number, create = false) {
+  return directoryHref("/directorio-clientes", page, create);
 }
 
 export function clientDirectoryRecordHref(clientId: string) {
   return `/directorio-clientes/${encodeURIComponent(clientId)}`;
+}
+
+export function clientDirectoryGenerateHref(clientId: string) {
+  return `${clientDirectoryRecordHref(clientId)}/generar`;
 }
 
 export function clientHref(clientId: string) {
@@ -47,6 +52,11 @@ export function expedienteDetails(operation: Pick<Operation, "id" | "reference" 
 
 export function generateFromOperationHref(contractId: string, companyId: string, clientId: string, operationId: string, documentType: DocumentType) {
   const params = new URLSearchParams({ company_id: companyId, client_id: clientId, operation_id: operationId, document_type: documentType });
+  return `/contratos/${encodeURIComponent(contractId)}/generar?${params}`;
+}
+
+export function generateFromClientHref(contractId: string, companyId: string, clientId: string, documentType: DocumentType) {
+  const params = new URLSearchParams({ company_id: companyId, client_id: clientId, document_type: documentType });
   return `/contratos/${encodeURIComponent(contractId)}/generar?${params}`;
 }
 

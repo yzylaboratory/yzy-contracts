@@ -299,6 +299,7 @@ pub(super) async fn generate_document(
         company: Some(artifact.snapshot),
         operation_id: Some(id),
         document_type: Some(kind.key().into()),
+        client_id: None,
         legacy: None,
     };
     persist_case_document(

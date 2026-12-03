@@ -99,12 +99,12 @@ export function companyContractClauseField(marker: string) {
 }
 
 /** Saved company value, or the shared model default when the profile still omits the key. */
-export function companyProfileValue(values: Record<string, string> | undefined, key: string) {
+export function companyProfileValue(values: Record<string, string> | undefined, key: string, includeModelDefaults = true) {
   const marker = key.toLowerCase();
   const profileKey = contractClauseMarkers[marker as keyof typeof contractClauseMarkers] ?? marker;
   const saved = values?.[profileKey]?.trim() || values?.[marker]?.trim();
   if (saved) return saved;
-  return companyClauseDefaults[profileKey] ?? companyClauseDefaults[marker] ?? "";
+  return includeModelDefaults ? companyClauseDefaults[profileKey] ?? companyClauseDefaults[marker] ?? "" : "";
 }
 
 const witnessFields = {

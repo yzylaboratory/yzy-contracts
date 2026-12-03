@@ -6,7 +6,7 @@ use super::dto::{
     DocumentFormat, DocumentFormats, DocumentMetadata, DocumentMonth, DocumentPage, DocumentStats,
     ListDocuments, Period, SaveDocument, StoredArtifact, StoredDocument,
 };
-use crate::modules::files::validation::FileKind;
+use crate::{error::ApiError, modules::files::validation::FileKind};
 
 pub async fn insert(
     db: &PgPool,
@@ -22,6 +22,24 @@ pub async fn insert(
     Ok(saved)
 }
 
+pub(super) async fn require_individual_client(
+    db: &PgPool,
+    client: Option<Uuid>,
+) -> Result<(), ApiError> {
+    let Some(client) = client else {
+        return Ok(());
+    };
+    let exists: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM clients WHERE id = $1)")
+        .bind(client)
+        .fetch_one(db)
+        .await?;
+    if exists {
+        Ok(())
+    } else {
+        Err(ApiError::ClientNotFound)
+    }
+}
+
 pub(super) async fn insert_in_transaction(
     connection: &mut PgConnection,
     owner: Uuid,
@@ -35,8 +53,8 @@ pub(super) async fn insert_in_transaction(
     let saved: Option<DocumentMetadata> = sqlx::query_as(
         "INSERT INTO generated_documents
             (owner_id, id, contract_id, contract_name, format, filename, markdown,
-             email, imported_from_session, created_at, artifact, company, operation_id, operation_company_id, document_type, case_request_fingerprint)
-         SELECT $1, $2, $3, source.name, $4, $5, $6, $7, $8::text IS NOT NULL, COALESCE($9, now()), $10, $13, $15, CASE WHEN $15 IS NOT NULL THEN $14 END, $16, $17
+             email, imported_from_session, created_at, artifact, company, operation_id, operation_company_id, document_type, case_request_fingerprint, client_id)
+         SELECT $1, $2, $3, source.name, $4, $5, $6, $7, $8::text IS NOT NULL, COALESCE($9, now()), $10, $13, $15, CASE WHEN $15 IS NOT NULL THEN $14 END, $16, $17, $18
          FROM (
            SELECT CASE WHEN $8::text IS NOT NULL THEN $8 ELSE (
              SELECT name FROM contracts
@@ -59,8 +77,9 @@ pub(super) async fn insert_in_transaction(
                  AND (o.contract_id IS NULL OR can_use_client_contract($1, o.contract_id, $14))
              )
            ))
+           AND ($18::uuid IS NULL OR EXISTS (SELECT 1 FROM clients WHERE id = $18 FOR KEY SHARE))
          ON CONFLICT DO NOTHING
-         RETURNING id, contract_id, contract_name, format, filename, created_at, artifact IS NOT NULL AS has_artifact, company, operation_id, document_type",
+         RETURNING id, contract_id, contract_name, format, filename, created_at, artifact IS NOT NULL AS has_artifact, company, operation_id, document_type, client_id",
     )
     .bind(owner)
     .bind(id)
@@ -79,6 +98,7 @@ pub(super) async fn insert_in_transaction(
     .bind(body.operation_id)
     .bind(&body.document_type)
     .bind(case_fingerprint)
+    .bind(body.client_id)
     .fetch_optional(&mut *connection)
     .await?;
     // A regenerated case document replaces the earlier copy of the same
@@ -107,7 +127,7 @@ pub(super) async fn insert_in_transaction(
 pub async fn find(db: &PgPool, owner: Uuid, id: Uuid) -> sqlx::Result<Option<StoredDocument>> {
     sqlx::query_as(
         "SELECT id, contract_id, contract_name, format, filename, created_at, artifact IS NOT NULL AS has_artifact,
-                markdown, email, imported_from_session, company, operation_id, document_type
+                markdown, email, imported_from_session, company, operation_id, document_type, client_id
          FROM generated_documents WHERE id = $2
            AND (owner_id = $1 OR operation_company_id IS NOT NULL OR company->>'id' IS NOT NULL)",
     )
@@ -124,7 +144,7 @@ pub(super) async fn find_for_owner(
 ) -> sqlx::Result<Option<StoredDocument>> {
     sqlx::query_as(
         "SELECT id, contract_id, contract_name, format, filename, created_at, artifact IS NOT NULL AS has_artifact,
-                markdown, email, imported_from_session, company, operation_id, document_type
+                markdown, email, imported_from_session, company, operation_id, document_type, client_id
          FROM generated_documents WHERE owner_id = $1 AND id = $2",
     )
     .bind(owner)
@@ -149,7 +169,7 @@ pub(super) async fn find_case_request(
     sqlx::query_as(
         "SELECT id, contract_id, contract_name, format, filename, created_at,
                 artifact IS NOT NULL AS has_artifact, company, operation_id, document_type,
-                case_request_fingerprint
+                case_request_fingerprint, client_id
          FROM generated_documents WHERE owner_id = $1 AND id = $2",
     )
     .bind(owner)
@@ -224,7 +244,7 @@ pub async fn list(db: &PgPool, owner: Uuid, query: &ListDocuments) -> sqlx::Resu
                   (today + 1)::timestamp AT TIME ZONE 'America/Santo_Domingo' AS next_day
            FROM clock
          ), filtered AS NOT MATERIALIZED (
-           SELECT id, contract_id, contract_name, format, filename, created_at, artifact IS NOT NULL AS has_artifact, company, operation_id, document_type
+           SELECT id, contract_id, contract_name, format, filename, created_at, artifact IS NOT NULL AS has_artifact, company, operation_id, document_type, client_id
            FROM generated_documents AS d, bounds
            WHERE (owner_id = $1 OR operation_company_id IS NOT NULL OR company->>'id' IS NOT NULL)
              AND ($2::text IS NULL
@@ -234,6 +254,7 @@ pub async fn list(db: &PgPool, owner: Uuid, query: &ListDocuments) -> sqlx::Resu
              AND ($3::text IS NULL OR format = $3)
              AND (first_day IS NULL OR (created_at >= first_day AND created_at < next_day))
              AND ($7::uuid IS NULL OR operation_id = $7)
+             AND ($8::uuid IS NULL OR client_id = resolve_client_id($8))
              AND NOT (
                (d.document_type IS NOT DISTINCT FROM 'venta_condicional_seguro'
                 OR d.contract_id = '8046c129-4b5f-5345-b744-6f6d0ec4b27a'::uuid)
@@ -262,6 +283,7 @@ pub async fn list(db: &PgPool, owner: Uuid, query: &ListDocuments) -> sqlx::Resu
     .bind(query.per_page)
     .bind((query.page - 1).saturating_mul(query.per_page))
     .bind(query.operation_id)
+    .bind(query.client_id)
     .fetch_one(db)
     .await?;
     Ok(DocumentPage {

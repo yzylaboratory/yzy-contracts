@@ -148,7 +148,7 @@ async fn persist(
             }
         }
         if let Some(kind) = &body.document_type
-            && (body.operation_id.is_none()
+            && ((body.operation_id.is_none() && body.client_id.is_none())
                 || !kind.starts_with(|ch: char| ch.is_ascii_lowercase())
                 || !kind
                     .bytes()
@@ -168,6 +168,7 @@ async fn persist(
             )
             .await?;
         }
+        repository::require_individual_client(&state.db, body.client_id).await?;
         if artifact.is_some()
             && let Some(source) =
                 contracts::repository::find_for_reader(&state.db, owner, body.contract_id).await?
@@ -279,7 +280,7 @@ pub(super) async fn persist_case_document(
         (status = 200, description = "Previously saved identical document and binary", body = DocumentMetadata),
         (status = 201, description = "Saved document and binary", body = DocumentMetadata),
         (status = 401, description = "Missing or invalid token", body = ErrorEnvelope),
-        (status = 404, description = "The source contract, operation or selected company is outside the active scope", body = ErrorEnvelope),
+        (status = 404, description = "Source contract, client, operation or selected company not found or outside the active scope", body = ErrorEnvelope),
         (status = 409, description = "This account already used the ID with a different document", body = ErrorEnvelope),
         (status = 413, description = "Artifact exceeds 20 MiB or the configured upload limit", body = ErrorEnvelope),
         (status = 422, description = "Invalid metadata, binary or source format", body = ErrorEnvelope),
@@ -325,12 +326,25 @@ async fn save_artifact(
         }
     }
     let body = metadata.ok_or_else(|| invalid("metadata"))?;
+    validate_individual_document(&body)?;
     let (kind, bytes) = artifact.ok_or_else(|| invalid("artifact"))?;
     if output_kind(&body) != Some(kind) {
         return Err(invalid("artifact.content_type"));
     }
     validate(&body, state.config.template_max_bytes, false)?;
     persist(&state, user.id, id, &body, None, Some((kind, &bytes))).await
+}
+
+fn validate_individual_document(body: &SaveDocument) -> Result<(), ApiError> {
+    if body.client_id.is_some()
+        && (body.operation_id.is_some()
+            || body.company.is_none()
+            || body.document_type.as_deref() != Some("carta_saldo")
+            || body.format == DocumentFormat::Email)
+    {
+        return Err(invalid("client_id"));
+    }
+    Ok(())
 }
 
 fn output_kind(body: &SaveDocument) -> Option<FileKind> {
@@ -463,6 +477,7 @@ fn same_document(
         && existing.email.as_ref().map(|email| &email.0) == body.email.as_ref()
         && existing.metadata.company == body.company
         && existing.metadata.operation_id == body.operation_id
+        && existing.metadata.client_id == body.client_id
         && existing.metadata.document_type == body.document_type
         && match legacy {
             Some((name, created_at)) => {

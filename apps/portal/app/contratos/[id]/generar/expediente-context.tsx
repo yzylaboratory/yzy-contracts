@@ -20,7 +20,7 @@ import { Select } from "@/components/arc/select/select";
 import { LoadingBlock, LoadingContent } from "@/components/loading/loading-ui";
 import styles from "./generate-document.module.css";
 
-export type OperationContext = { client: Client; operation: Operation; type: DocumentType };
+export type OperationContext = { client: Client; operation: Operation; type: DocumentType; standalone?: false };
 export { isInsuranceIssuerField };
 
 type Check<T> = { key: string; value: T } | { key: string; message: string };

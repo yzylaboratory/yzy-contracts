@@ -19,6 +19,7 @@ export type GeneratedOutput = {
   email?: EmailDraft;
   company?: CompanySnapshot;
   operationId?: string;
+  clientId?: string;
   documentType?: string;
 };
 
@@ -28,6 +29,7 @@ export type GeneratedDocumentMetadata = Pick<GeneratedOutput, "format" | "filena
   contractName: string;
   createdAt: string;
   hasArtifact?: boolean;
+  clientId?: string;
 };
 
 export type GeneratedDocument = GeneratedOutput & GeneratedDocumentMetadata;
@@ -41,6 +43,7 @@ type MetadataResponse = Pick<GeneratedOutput, "format" | "filename"> & {
   company?: CompanySnapshot | null;
   operation_id?: string | null;
   document_type?: string | null;
+  client_id?: string | null;
 };
 
 type EmailResponse = Omit<EmailDraft, "attachmentFormat"> & { attachment_format: DocumentFormat };
@@ -56,20 +59,31 @@ export type GeneratedDocumentStats = {
 
 const documentsPath = "/generated-documents";
 
-function metadata({ id, contract_id, contract_name, format, filename, created_at, has_artifact, company, operation_id, document_type }: MetadataResponse): GeneratedDocumentMetadata {
-  return { id, contractId: contract_id, contractName: contract_name, format, filename, createdAt: created_at, hasArtifact: has_artifact === true, ...(company && { company }), ...(operation_id && { operationId: operation_id }), ...(document_type && { documentType: document_type }) };
+function metadata({ id, contract_id, contract_name, format, filename, created_at, has_artifact, company, operation_id, document_type, client_id }: MetadataResponse): GeneratedDocumentMetadata {
+  return {
+    id, contractId: contract_id, contractName: contract_name, format, filename, createdAt: created_at, hasArtifact: has_artifact === true,
+    ...(company && { company }), ...(operation_id && { operationId: operation_id }), ...(document_type && { documentType: document_type }),
+    ...(client_id && { clientId: client_id }),
+  };
 }
 
 export async function saveGeneratedArtifact(
   accountId: string,
   id: string,
   contractId: string,
-  { format, filename, markdown, email, company, operationId, documentType }: GeneratedOutput,
+  { format, filename, markdown, email, company, operationId, documentType, clientId }: GeneratedOutput,
   artifact: Blob,
 ) {
   const body = new FormData();
   const emailBody = toEmailResponse(email);
-  body.set("metadata", JSON.stringify({ contract_id: contractId, format, filename, markdown, ...(emailBody && { email: emailBody }), ...(company && { company }), ...(operationId && { operation_id: operationId }), ...(documentType && { document_type: documentType }) }));
+  body.set("metadata", JSON.stringify({
+    contract_id: contractId, format, filename, markdown,
+    ...(emailBody && { email: emailBody }),
+    ...(company && { company }),
+    ...(operationId && { operation_id: operationId }),
+    ...(clientId && { client_id: clientId }),
+    ...(documentType && { document_type: documentType }),
+  }));
   const artifactName = email ? filename.replace(/\.eml$/, `.${email.attachmentFormat}`) : filename;
   body.set("artifact", artifact, artifactName);
   const saved = await api<MetadataResponse>(`${documentsPath}/${encodeURIComponent(id)}/artifact`, {
@@ -117,7 +131,7 @@ export async function saveGeneratedDocument(
 
 export async function listGeneratedDocuments(
   accountId: string,
-  query: { page: number; perPage: number; search: string; format: string; period: string; operationId?: string },
+  query: { page: number; perPage: number; search: string; format: string; period: string; operationId?: string; clientId?: string },
   signal?: AbortSignal,
 ) {
   const params = new URLSearchParams({ page: String(query.page), per_page: String(query.perPage) });
@@ -125,6 +139,7 @@ export async function listGeneratedDocuments(
   if (query.format !== "all") params.set("format", query.format);
   if (query.period !== "any") params.set("period", query.period);
   if (query.operationId) params.set("operation_id", query.operationId);
+  if (query.clientId) params.set("client_id", query.clientId);
   const response = await api<PageResponse>(`${documentsPath}?${params}`, { expectedAccountId: accountId, signal });
   return { items: response.items.map(metadata), total: response.total };
 }

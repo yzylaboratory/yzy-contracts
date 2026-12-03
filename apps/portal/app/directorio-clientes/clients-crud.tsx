@@ -15,7 +15,8 @@ import { usePortalAccess } from "@/lib/portal-access";
 import { ClientEditor } from "../clientes/client-editor";
 import { displayClientIdentity } from "../clientes/client-masks";
 import { clientScope, directoryLocations, useClientDirectoryRevision } from "../clientes/client-navigation";
-import { clientDirectoryHref, clientDirectoryRecordHref, newClientExpedienteHref } from "../clientes/client-paths";
+import { clientDirectoryGenerateHref, clientDirectoryHref, clientDirectoryRecordHref, newClientExpedienteHref } from "../clientes/client-paths";
+import { ClientIndividualDocuments } from "./client-individual-documents";
 import { clientErrorMessage, deleteClient, getClient, listClients, type Client, type ClientPage } from "../clientes/clients-api";
 import { ClientRowsSkeleton } from "../clientes/clients-skeleton";
 import { useUnsavedChanges } from "../clientes/use-unsaved-changes";
@@ -272,7 +273,6 @@ function RecordView({ accountId, clientId, canCreateExpediente }: { accountId?: 
   useEffect(() => {
     if (!accountId) return;
     const controller = new AbortController();
-    setFailure(undefined);
     getClient(accountId, clientId, controller.signal)
       .then(data => {
         if (!controller.signal.aborted) setClient(data);
@@ -316,18 +316,22 @@ function RecordView({ accountId, clientId, canCreateExpediente }: { accountId?: 
       {!accountId ? null : failure ? (
         <div className={styles.header}>
           <p className={styles.failure} role="alert">{failure}</p>
-          <Button type="button" variant="secondary" onClick={() => setAttempt(value => value + 1)}>Reintentar</Button>
+          <Button type="button" variant="secondary" onClick={() => { setFailure(undefined); setAttempt(value => value + 1); }}>Reintentar</Button>
         </div>
       ) : !client ? (
         <LoadingContent label="Cargando cliente…"><ClientRowsSkeleton /></LoadingContent>
       ) : (
         <>
           <div className={styles.header}>
-            <p className={styles.muted} role="status">Actualiza los datos del cliente o elimínalo si aún no tiene expedientes.</p>
+            <p className={styles.muted} role="status">Actualiza los datos del cliente o elimínalo si no tiene expedientes ni documentos asociados.</p>
             <div className={styles.directoryActions}>
               <Button type="button" variant="secondary" loading={deleting} disabled={deleting} onClick={() => void remove()}>
                 Eliminar cliente
               </Button>
+              <Link className={styles.directoryAction} href={clientDirectoryGenerateHref(client.id)}
+                onNavigate={event => { if (!changes.confirmNavigation()) event.preventDefault(); }}>
+                Generar documento
+              </Link>
               {canCreateExpediente && (
                 <Link className={styles.directoryAction} href={newClientExpedienteHref(client.id)}
                   onNavigate={event => { if (!changes.confirmNavigation()) event.preventDefault(); }}>
@@ -350,6 +354,7 @@ function RecordView({ accountId, clientId, canCreateExpediente }: { accountId?: 
               toast({ type: "success", title: "Cliente actualizado", description: saved.name });
             }}
           />
+          <ClientIndividualDocuments accountId={accountId} clientId={client.id} />
         </>
       )}
     </PortalShell>

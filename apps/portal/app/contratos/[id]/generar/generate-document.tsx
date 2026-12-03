@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { expedienteDocumentsHref, expedienteHref } from "@/app/clientes/client-paths";
+import { clientDirectoryGenerateHref, clientDirectoryRecordHref, expedienteDocumentsHref, expedienteHref } from "@/app/clientes/client-paths";
+import { useUnsavedChanges } from "@/app/clientes/use-unsaved-changes";
 import { MonthlyPaymentTable } from "@/app/clientes/monthly-payment-table";
 import { hasOperationCompanyScope } from "@/app/clientes/operation-templates";
 import { conditionalSaleHandwrittenFields, documentFieldAliases, getDocumentType, insuranceScheduleFields, isInsuranceSaleCalculatedField } from "@/app/contratos/document-catalog";
@@ -41,6 +42,13 @@ const scheduleGroups = [
 ];
 const caseDates = new Set(["fecha_firma", percentageDateKey]);
 const caseDatesWithContractDate = new Set([...caseDates, "fecha_contrato"]);
+const noFixedDates = new Set<string>();
+const cartaFieldLabels: Record<string, string> = {
+  operacion_referencia: "Referencia del préstamo",
+  fecha_contrato: "Fecha del contrato",
+  vehiculo_garantia: "Descripción del vehículo",
+  vehiculo_descripcion: "Descripción del vehículo",
+};
 const clientContractKeys = new Set<string>(clientContractFields.map(([, , , key]) => key));
 const conditionalSaleHandwrittenKeys = new Set<string>(conditionalSaleHandwrittenFields);
 const insuranceScheduleKeys = new Set<string>(insuranceScheduleFields);
@@ -50,6 +58,8 @@ import { PortalShell } from "@/components/portal-shell/portal-shell";
 import { useProductTour } from "@/components/product-tour/product-tour";
 import { DocumentCompanyPicker } from "./document-company-picker";
 import { isInsuranceIssuerField, useExpedienteContext, type OperationContext } from "./expediente-context";
+import { useStandaloneCartaContext } from "./standalone-carta-context";
+import { useClientDocumentContext, type ClientDocumentContext, type ClientDocumentSelection } from "./use-client-document-context";
 import { useOperationContext, type OperationSelection } from "./use-operation-context";
 import { GenerateDocumentSkeleton } from "./generate-document-skeleton";
 import styles from "./generate-document.module.css";
@@ -60,27 +70,37 @@ const formats = [
 ];
 const formatNames = { pdf: "PDF", docx: "Word", email: "correo" };
 
-export function GenerateDocument({ contractId, selection, invalidSelection }: {
+export function GenerateDocument({ contractId, selection, clientSelection, invalidSelection }: {
   contractId: string;
   selection: OperationSelection | null;
+  clientSelection: ClientDocumentSelection | null;
   invalidSelection: boolean;
 }) {
   const { session, state, activeCompany } = usePortalAccess();
   const accountId = state.kind === "ready" && state.identity.role === "member" && state.identity.access === "active" ? state.identity.id : undefined;
   const operation = useOperationContext(selection, invalidSelection, accountId);
-  const expediente = operation.kind === "ready" ? operation.data : undefined;
+  const clientContext = useClientDocumentContext(clientSelection, accountId);
+  const changes = useUnsavedChanges();
+  const expediente = (clientContext.kind === "ready" ? clientContext.data : operation.kind === "ready" ? operation.data : undefined);
+  const contextKind = clientSelection ? clientContext.kind : operation.kind;
   const { preferences, ready: preferencesReady } = usePortalPreferences();
   const { detail } = useContract(contractId, accountId);
   const contract = detail.kind === "ready" ? detail.contract : undefined;
   const template = detail.kind === "ready" ? detail.template : null;
   const incompatible = Boolean(expediente && contract && template && (
-    !hasOperationCompanyScope(contract, expediente.operation.company_id) ||
+    !hasOperationCompanyScope(contract, expediente.standalone ? expediente.companyId : expediente.operation.company_id) ||
     !contract.original_file_name.toLowerCase().endsWith(".docx") ||
     !template.native_variables ||
     !matchDocumentTemplate(expediente.type, contract.name, template.native_variables.map(field => field.key), contract.catalog_key)
   ));
-  const typeLabel = getDocumentType(selection?.type)?.label;
+  const typeLabel = getDocumentType((selection ?? clientSelection)?.type)?.label;
   const documentPicker = selection && expedienteDocumentsHref(selection.clientId, selection.operationId);
+  const clientPicker = clientSelection && clientDirectoryGenerateHref(clientSelection.clientId);
+  const backLink = documentPicker
+    ? { href: documentPicker, label: "Volver a los tipos de documento" }
+    : clientPicker
+      ? { href: clientPicker, label: "Volver a generar documento" }
+      : undefined;
 
   useEffect(() => {
     if (accountId) void syncLegacyGeneratedDocuments(accountId);
@@ -88,31 +108,43 @@ export function GenerateDocument({ contractId, selection, invalidSelection }: {
 
   return (
     <PortalShell
-      currentPage={selection ? "/clientes" : "/contratos"}
+      currentPage={clientSelection ? "/directorio-clientes" : selection ? "/clientes" : "/contratos"}
       title={typeLabel ?? "Generar documento"}
-      backLink={documentPicker ? { href: documentPicker, label: "Volver a los tipos de documento" } : undefined}
+      backLink={backLink}
+      confirmNavigation={clientSelection ? changes.confirmNavigation : undefined}
       breadcrumb={
         <nav aria-label="Ruta de navegación" className={styles.breadcrumb}>
-          <Link href={documentPicker || "/contratos"}>{selection ? "Generar Documento" : "Contratos"}</Link>
+          <Link href={clientPicker || documentPicker || "/contratos"}
+            onNavigate={event => { if (clientSelection && !changes.confirmNavigation()) event.preventDefault(); }}>
+            {clientSelection || selection ? "Generar documento" : "Contratos"}
+          </Link>
           <span aria-hidden="true">/</span>
           <span aria-current="page">{contract?.name ?? "Generar documento"}</span>
         </nav>
       }
     >
-      {operation.kind === "error" || operation.kind === "invalid" || incompatible ? (
+      {contextKind === "error" || contextKind === "invalid" || incompatible ? (
         <section className={styles.panel} aria-labelledby="expediente-error">
-          <h2 id="expediente-error">No se pudo abrir el documento del expediente</h2>
-          <p className={styles.failure} role="alert">{incompatible ? "Elige un Word compatible con el tipo de documento y la empresa del expediente." : "message" in operation ? operation.message : "Revisa el expediente seleccionado."}</p>
-          {operation.kind === "error" && <Button type="button" variant="secondary" onClick={operation.reload}>Reintentar</Button>}
-          <Link href="/clientes" className={styles.returnLink}>Volver a Clientes</Link>
+          <h2 id="expediente-error">{clientSelection ? "No se pudo abrir la carta para este cliente" : "No se pudo abrir el documento del expediente"}</h2>
+          <p className={styles.failure} role="alert">{incompatible ? "Elige un Word compatible con el tipo de documento y la empresa emisora." : (clientContext.kind === "error" || clientContext.kind === "invalid" ? clientContext.message : "message" in operation ? operation.message : "Revisa el expediente seleccionado.")}</p>
+          {clientSelection && clientContext.kind === "error" && (
+            <Button type="button" variant="secondary" onClick={() => clientContext.reload()}>Reintentar</Button>
+          )}
+          {!clientSelection && operation.kind === "error" && (
+            <Button type="button" variant="secondary" onClick={() => operation.reload()}>Reintentar</Button>
+          )}
+          <Link href={clientSelection ? clientDirectoryRecordHref(clientSelection.clientId) : "/clientes"} className={styles.returnLink}>
+            {clientSelection ? "Volver a la ficha del cliente" : "Volver a Clientes"}
+          </Link>
         </section>
-      ) : !accountId || !preferencesReady || detail.kind === "loading" || operation.kind === "loading" ? (
+      ) : !accountId || !preferencesReady || detail.kind === "loading" || contextKind === "loading" ? (
         <LoadingContent label={selection ? "Cargando el expediente…" : "Cargando el contrato…"}>
           <GenerateDocumentSkeleton />
         </LoadingContent>
       ) : contract && template ? (
         <DocumentForm
-          key={`${accountId}:${contract.id}:${expediente?.operation.id ?? activeCompany?.id ?? "manual"}:${expediente?.type ?? ""}`}
+          key={`${accountId}:${contract.id}:${expediente?.standalone ? `${expediente.client.id}:${expediente.companyId}` : expediente?.operation.id ?? activeCompany?.id ?? "manual"}:${expediente?.type ?? ""}`}
+          onDirty={clientSelection ? changes.setDirty : undefined}
           accountId={accountId}
           expediente={expediente}
           companyScope={contract.company_id ?? null}
@@ -139,9 +171,10 @@ export function GenerateDocument({ contractId, selection, invalidSelection }: {
   );
 }
 
-function DocumentForm({ accountId, expediente, companyScope, sharedCompanyIds, catalogKey, contractId, sourceFormat, needsSourceConfirmation, title, content, nativeVariables, editHref, defaultOutput, copyEmail }: {
+function DocumentForm({ accountId, expediente, companyScope, sharedCompanyIds, catalogKey, contractId, sourceFormat, needsSourceConfirmation, title, content, nativeVariables, editHref, defaultOutput, copyEmail, onDirty }: {
   accountId: string;
-  expediente?: OperationContext;
+  expediente?: OperationContext | ClientDocumentContext;
+  onDirty?: (dirty: boolean) => void;
   companyScope: string | null;
   sharedCompanyIds: string[] | null;
   catalogKey?: string | null;
@@ -162,26 +195,37 @@ function DocumentForm({ accountId, expediente, companyScope, sharedCompanyIds, c
     run.route.pathname === `/contratos/${contractId}/generar` ? run.step : undefined;
   const hasBillingAccess = accessState.kind === "ready" && accessState.identity.can_manage_billing === true;
   const { toast } = useToastStack();
-  const conditionalSalePlan = expediente?.type === "venta_condicional" ? expediente.operation.financing : undefined;
+  const individual = expediente?.standalone ? expediente : undefined;
+  const caseContext = expediente && !expediente.standalone ? expediente : undefined;
+  const caseOperation = caseContext?.operation;
+  const standalone = Boolean(individual);
+  const conditionalSalePlan = caseContext?.type === "venta_condicional" ? caseOperation?.financing : undefined;
   const isInsuranceSale = expediente?.type === "venta_condicional_seguro";
   const uppercaseValues = usesUppercaseDocumentData(expediente?.type ?? documentTypeFromName(title)?.id);
   const blankHandwrittenIdentity = expediente?.type === "venta_condicional";
-  const { markdown, fields } = useMemo(
-    () => buildContractTemplateFields(content, nativeVariables, expediente?.type, expediente?.operation.vehicle),
-    [content, expediente?.type, expediente?.operation.vehicle, nativeVariables],
-  );
+  const { markdown, fields } = useMemo(() => {
+    const result = buildContractTemplateFields(content, nativeVariables, expediente?.type, caseOperation?.vehicle);
+    if (!standalone) return result;
+    return { ...result, fields: result.fields.map(field => ({ ...field, label: cartaFieldLabels[field.key] ?? field.label })) };
+  }, [content, expediente?.type, caseOperation?.vehicle, nativeVariables, standalone]);
   const { list: companyList, reload: reloadCompanies } = useCompanies(accountId);
-  const effectiveCompanyScope = expediente?.operation.company_id ?? companyScope ?? activeCompany?.id;
+  const effectiveCompanyScope = individual?.companyId ?? caseOperation?.company_id ?? companyScope ?? activeCompany?.id;
   const allowedCompanyIds = effectiveCompanyScope
     ? [effectiveCompanyScope].filter(id => !sharedCompanyIds || sharedCompanyIds.includes(id))
     : sharedCompanyIds;
   const isInsuranceDocument = getDocumentType(expediente?.type)?.requiresInsuranceCompany === true;
   const fieldKeys = useMemo(() => fields.map(field => field.key), [fields]);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const context = useExpedienteContext({
-    expediente, contractId, accountId, companies: companyList, fieldKeys, errors,
+  const expeditionContext = useExpedienteContext({
+    expediente: caseContext, contractId, accountId, companies: companyList, fieldKeys, errors,
     onChange: key => clearError(`expediente-${key}`),
   });
+  const standaloneContext = useStandaloneCartaContext({
+    client: individual?.client,
+    errors,
+    onChange: key => { onDirty?.(true); clearError(`expediente-${key}`); },
+  });
+  const context = standalone ? standaloneContext : expeditionContext;
   const companies = allowedCompanyIds && companyList.kind === "ready"
     ? { ...companyList, items: companyList.items.filter(company => allowedCompanyIds.includes(company.id)) }
     : companyList;
@@ -204,22 +248,22 @@ function DocumentForm({ accountId, expediente, companyScope, sharedCompanyIds, c
   const notaryFields = fields.filter(field => companyNotaryField(field.key));
   const missingNotaryFields = selectedCompany ? notaryFields.filter(field => {
     const notary = companyNotaryField(field.key)!;
-    return validateTemplateField(field, companyProfileValue(selectedCompany.values, notary.key));
+    return validateTemplateField(field, companyProfileValue(selectedCompany.values, notary.key, !standalone));
   }) : [];
-  const missingNotary = missingNotaryFields.length > 0;
+  const missingNotary = !standalone && missingNotaryFields.length > 0;
   const missingWitnesses = selectedCompany ? witnessFields.filter(field => {
     const witness = companyWitnessField(field.key)!;
-    return validateTemplateField(field, companyProfileValue(selectedCompany.values, witness.key));
+    return validateTemplateField(field, companyProfileValue(selectedCompany.values, witness.key, !standalone));
   }) : [];
   const [editedValues, setEditedValues] = useState<Record<string, string>>({});
   const [companyEdits, setCompanyEdits] = useState<{ id: string; values: Record<string, string> } | null>(null);
-  const usesCaseExtraordinary = expediente?.type === "venta_condicional" || expediente?.type === "pagare_autentico";
-  const usesSignatureForContractDate = usesSignatureAsContractDate(expediente?.type);
-  const fixedDates = usesSignatureForContractDate ? caseDatesWithContractDate : caseDates;
+  const usesCaseExtraordinary = caseContext?.type === "venta_condicional" || caseContext?.type === "pagare_autentico";
+  const usesSignatureForContractDate = usesSignatureAsContractDate(caseContext?.type);
+  const fixedDates = standalone ? noFixedDates : usesSignatureForContractDate ? caseDatesWithContractDate : caseDates;
   const hasSignatureField = fields.some(field => field.key === "fecha_firma");
-  const extraordinary = usesCaseExtraordinary ? expedienteExtraordinaryPayments(expediente.operation) : undefined;
-  const paymentPlanHref = usesCaseExtraordinary ? `${expedienteHref(expediente.client.id, expediente.operation.id)}#plan-de-pagos` : undefined;
-  const missingClientData = expediente ? clientContractFields.filter(([, , , key]) =>
+  const extraordinary = usesCaseExtraordinary ? expedienteExtraordinaryPayments(caseContext.operation) : undefined;
+  const paymentPlanHref = usesCaseExtraordinary ? `${expedienteHref(caseContext.client.id, caseContext.operation.id)}#plan-de-pagos` : undefined;
+  const missingClientData = caseContext ? clientContractFields.filter(([, , , key]) =>
     fields.some(field => field.key === key) && !context.values[key]?.trim()) : [];
   function contextField(key: string) {
     return Boolean(expediente && (isExpedienteField(key, expediente.type) || isInsuranceDocument && isInsuranceIssuerField(key) ||
@@ -229,12 +273,12 @@ function DocumentForm({ accountId, expediente, companyScope, sharedCompanyIds, c
   const reviewFields = fields.filter(field => {
     const { key } = field;
     const notary = companyNotaryField(key);
-    if (notary) return Boolean(selectedCompany && companyProfileValue(selectedCompany.values, notary.key).trim() && !missingNotaryFields.includes(field));
+    if (notary) return Boolean(selectedCompany && !missingNotaryFields.includes(field));
     const witness = companyWitnessField(key);
-    if (witness) return Boolean(selectedCompany && companyProfileValue(selectedCompany.values, witness.key).trim() && !missingWitnesses.includes(field));
+    if (witness) return Boolean(selectedCompany && !missingWitnesses.includes(field));
     const clause = companyContractClauseField(key);
     if (clause) {
-      const value = companyProfileValue(selectedCompany?.values, key);
+      const value = companyProfileValue(selectedCompany?.values, key, !standalone);
       return Boolean(value.trim() && !validateTemplateField(field, value) && companies.kind !== "loading");
     }
     if (!expediente) return false;
@@ -242,7 +286,7 @@ function DocumentForm({ accountId, expediente, companyScope, sharedCompanyIds, c
     if (usesCaseExtraordinary && isExtraordinaryPaymentField(key)) return false;
     if (context.documentInputs.has(key) && key !== "parrafo_compromiso_pago") return false;
     const prefilled = contextField(key) ? context.values[key]
-      : isCompanyField(key) ? companyProfileValue(selectedCompany?.values, key) : undefined;
+      : isCompanyField(key) ? companyProfileValue(selectedCompany?.values, key, !standalone) : undefined;
     return Boolean(prefilled?.trim() && !validateTemplateField(field, prefilled));
   });
   const reviewKeys = new Set(reviewFields.map(field => field.key));
@@ -251,24 +295,22 @@ function DocumentForm({ accountId, expediente, companyScope, sharedCompanyIds, c
     return source ? [[field.key, source] as const] : [];
   })), [fields]);
   // Vehicle data comes from the case file; a gap is reported there, never typed on the document.
-  const templateVehicleGaps = expediente
+  const templateVehicleGaps = expediente && !standalone
     ? fields.filter(field => caseVehicleKeys.has(field.key) && validateTemplateField(field, context.values[field.key] ?? ""))
     : [];
-  const vehicleGaps = [...templateVehicleGaps, ...(expediente ? context.issues
+  const vehicleGaps = [...templateVehicleGaps, ...(expediente && !standalone ? context.issues
     .filter(issue => caseVehicleKeys.has(issue.key) && !templateVehicleGaps.some(field => field.key === issue.key) &&
       !documentFieldAliases(issue.key).some(group => group.every(alias => Boolean(context.values[alias]?.trim()))))
     .map(issue => ({ key: issue.key, label: nativeFieldLabel(issue.key) })) : [])];
   const vehicleIssue = vehicleGaps.length ? { key: "vehiculo", message: missingVehicleMessage(vehicleGaps) } : undefined;
-  const missingFields = fields.filter(field => !(expediente && caseVehicleKeys.has(field.key)) &&
+  const missingFields = fields.filter(field => !(expediente && !standalone && caseVehicleKeys.has(field.key)) &&
     !context.documentInputs.has(field.key) && !reviewKeys.has(field.key) &&
-    !companyNotaryField(field.key) &&
-    !companyWitnessField(field.key) &&
-    !companyContractClauseField(field.key) &&
+    (standalone || !(companyNotaryField(field.key) || companyWitnessField(field.key) || companyContractClauseField(field.key))) &&
     !(expediente && fixedDates.has(field.key)) &&
     !(isInsuranceSale && (field.key === "fecha_de_firma" || isInsuranceSaleCalculatedField(field.key))) &&
     !(expediente?.type === "acto_seguro" && insuranceScheduleKeys.has(field.key)) &&
     !(isInsuranceDocument && field.key === "cantidad_cuotas_seguro") &&
-    !(expediente && clientContractKeys.has(field.key)) &&
+    !(caseContext && clientContractKeys.has(field.key)) &&
     !(blankHandwrittenIdentity && conditionalSaleHandwrittenKeys.has(field.key)) &&
     !(usesCaseExtraordinary && isExtraordinaryPaymentField(field.key)) &&
     !(isInsuranceDocument && isInsuranceIssuerField(field.key)) && !(isCompanyField(field.key) && companies.kind === "loading") &&
@@ -277,12 +319,15 @@ function DocumentForm({ accountId, expediente, companyScope, sharedCompanyIds, c
   const schedules = scheduleGroups.filter(group => Object.values(group.keys).every(key => missingKeySet.has(key)));
   const baseValues = useMemo(() => Object.fromEntries(fields.map(({ key, kind }) => {
     const forceUpper = uppercaseValues && kind !== "email";
-    const notary = companyNotaryField(key);
-    if (notary) return [key, selectedCompany ? documentClauseCase(key, normalizeWordTemplateLine(companyProfileValue(selectedCompany.values, notary.key)), forceUpper) : ""];
-    const witness = companyWitnessField(key);
-    if (witness) return [key, selectedCompany ? documentClauseCase(key, normalizeWordTemplateLine(companyProfileValue(selectedCompany.values, witness.key)), forceUpper) : ""];
+    const signatory = companyNotaryField(key) ?? companyWitnessField(key);
+    if (signatory) {
+      const saved = selectedCompany ? companyProfileValue(selectedCompany.values, signatory.key, !standalone) : "";
+      return [key, documentClauseCase(key, normalizeWordTemplateLine(standalone ? editedValues[key] ?? saved : saved), forceUpper)];
+    }
     if (companyContractClauseField(key)) {
-      return [key, documentClauseCase(key, normalizeWordTemplateLine(companyProfileValue(selectedCompany?.values, key)), forceUpper)];
+      const saved = companyProfileValue(selectedCompany?.values, key, !standalone);
+      const value = standalone && companyEdits?.id === selectedCompany?.id ? companyEdits?.values[key] ?? saved : saved;
+      return [key, documentClauseCase(key, normalizeWordTemplateLine(value), forceUpper)];
     }
     if (usesCaseExtraordinary && isExtraordinaryPaymentField(key)) return [key, context.values[key] ?? ""];
     if (isInsuranceSale && (key === "fecha_de_firma" || isInsuranceSaleCalculatedField(key))) return [key, context.values[key] ?? ""];
@@ -291,15 +336,16 @@ function DocumentForm({ accountId, expediente, companyScope, sharedCompanyIds, c
     }
     if (expediente && (isExpedienteField(key, expediente.type) || isInsuranceDocument && isInsuranceIssuerField(key) ||
       isInsuranceSale && isCompanyField(key) && !isCompanyContractClauseField(key))) {
-      return [key, fixedDates.has(key) || clientContractKeys.has(key) || context.documentInputs.has(key) ? context.values[key] ?? "" : editedValues[key] ?? context.values[key] ?? ""];
+      const fixed = fixedDates.has(key) || Boolean(caseContext && clientContractKeys.has(key)) || context.documentInputs.has(key);
+      return [key, fixed ? context.values[key] ?? "" : editedValues[key] ?? context.values[key] ?? ""];
     }
     if (!isCompanyField(key)) return [key, Object.hasOwn(editedValues, key) ? editedValues[key] : ""];
-    if (!selectedCompany) return [key, isCompanyContractClauseField(key) ? companyProfileValue(undefined, key) : ""];
+    if (!selectedCompany) return [key, ""];
     if (companyEdits?.id === selectedCompany.id && Object.hasOwn(companyEdits.values, key)) {
       return [key, companyEdits.values[key]];
     }
-    return [key, documentClauseCase(key, normalizeWordTemplateLine(companyProfileValue(selectedCompany.values, key)), forceUpper)];
-  })), [usesCaseExtraordinary, uppercaseValues, companyEdits, context.documentInputs, context.values, editedValues, expediente, fields, fixedDates, isInsuranceDocument, isInsuranceSale, selectedCompany]);
+    return [key, documentClauseCase(key, normalizeWordTemplateLine(companyProfileValue(selectedCompany.values, key, !standalone)), forceUpper)];
+  })), [usesCaseExtraordinary, uppercaseValues, companyEdits, context.documentInputs, context.values, editedValues, caseContext, expediente, fields, fixedDates, isInsuranceDocument, isInsuranceSale, selectedCompany, standalone]);
   const values = useMemo(() => {
     const next: Record<string, string> = { ...baseValues };
     for (const [key, source] of derivedWords) {
@@ -330,12 +376,12 @@ function DocumentForm({ accountId, expediente, companyScope, sharedCompanyIds, c
     : documentFieldAliases(key).flat().find(alias => missingKeys.has(alias) && !values[alias]?.trim());
   const summaryIssues = [...context.issues.filter(issue =>
     (!context.documentInputs.has(issue.key) || issue.key === "parrafo_compromiso_pago") &&
-    !(expediente && caseVehicleKeys.has(issue.key)) &&
+    !((expediente && !standalone) && caseVehicleKeys.has(issue.key)) &&
     !editableIssueKey(issue.key) && !hasDocumentValue(issue.key)), ...(vehicleIssue ? [vehicleIssue] : [])];
-  const compactTourFields = expediente?.type === "carta_saldo" && !needsSourceConfirmation &&
+  const compactTourFields = caseContext?.type === "carta_saldo" && !needsSourceConfirmation &&
     (companies.kind === "loading" || Boolean(selectedCompany)) && summaryIssues.length === 0 &&
     fields.every(field => context.documentInputs.has(field.key) ||
-      (isExpedienteField(field.key, expediente.type) && !validateTemplateField(field, values[field.key])));
+      (isExpedienteField(field.key, caseContext.type) && !validateTemplateField(field, values[field.key])));
   const [paymentRequired, setPaymentRequired] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
   const recipientRef = useRef<HTMLInputElement>(null);
@@ -360,7 +406,7 @@ function DocumentForm({ accountId, expediente, companyScope, sharedCompanyIds, c
   const cc = isEmailAddress(copyEmail) && copyEmail.toLowerCase() !== recipient.trim().toLowerCase()
     ? copyEmail
     : undefined;
-  const operationId = expediente?.operation.id;
+  const operationId = caseOperation?.id;
   const effectiveOutput = sourceFormat === "pdf" && defaultOutput === "docx" ? "pdf" : defaultOutput;
 
   function clearError(name: string) {
@@ -381,6 +427,7 @@ function DocumentForm({ accountId, expediente, companyScope, sharedCompanyIds, c
   }
 
   function changeValue(key: string, value: string) {
+    onDirty?.(true);
     if (isCompanyField(key) && !contextField(key)) {
       if (!selectedCompany) return;
       const id = selectedCompany.id;
@@ -397,13 +444,13 @@ function DocumentForm({ accountId, expediente, companyScope, sharedCompanyIds, c
     if (vehicleIssue) nextErrors.vehiculo = vehicleIssue.message;
     for (const issue of context.issues) {
       if (!context.documentInputs.has(issue.key) && hasDocumentValue(issue.key)) continue;
-      if (expediente && caseVehicleKeys.has(issue.key)) continue;
+      if (caseContext && caseVehicleKeys.has(issue.key)) continue;
       nextErrors[context.documentInputs.has(issue.key) ? `expediente-${issue.key}` : `contract-${editableIssueKey(issue.key) ?? issue.key}`] = issue.message;
     }
     if (companyRequired && !selectedCompany) {
       nextErrors.company = companies.kind === "loading" ? "Espera a que se carguen las empresas." : "Selecciona una empresa para continuar.";
     }
-    if (missingWitnesses.length) nextErrors.witnesses = "Completa los datos de los testigos en la configuración de la empresa.";
+    if (!standalone && missingWitnesses.length) nextErrors.witnesses = "Completa los datos de los testigos en la configuración de la empresa.";
     if (missingNotary) nextErrors.notary = "Guarda los datos del notario en la configuración de la empresa.";
     for (const [, label, , key] of missingClientData) nextErrors[`contract-${key}`] = `Completa ${label.toLowerCase()} en los datos del cliente.`;
     if (usesCaseExtraordinary) {
@@ -413,7 +460,7 @@ function DocumentForm({ accountId, expediente, companyScope, sharedCompanyIds, c
     }
     for (const field of fields) {
       if (derivedWords.has(field.key)) continue;
-      if (expediente && caseVehicleKeys.has(field.key)) continue;
+      if (expediente && !standalone && caseVehicleKeys.has(field.key)) continue;
       const value = values[field.key];
       const error = validateTemplateField(field, value);
       const errorKey = context.documentInputs.has(field.key) ? `expediente-${field.key}` : `contract-${field.key}`;
@@ -440,7 +487,7 @@ function DocumentForm({ accountId, expediente, companyScope, sharedCompanyIds, c
       : firstInvalid === "witnesses" ? document.getElementById("company-witnesses")
       : firstInvalid === "extraordinary" ? document.getElementById("extraordinary-plan-link")
       : firstInvalid === "company" ? companyTrigger.current
-      : firstInvalid === "expediente-empresa_seguro_nombre" ? context.issuerTrigger.current
+      : firstInvalid === "expediente-empresa_seguro_nombre" ? context.issuerTrigger?.current
       : formRef.current?.elements.namedItem(firstInvalid);
     if (control instanceof HTMLElement && !control.matches(":disabled")) control.focus();
     else requestAnimationFrame(() => issueSummary.current?.focus());
@@ -459,7 +506,7 @@ function DocumentForm({ accountId, expediente, companyScope, sharedCompanyIds, c
     setNotice("");
     setFailure("");
     setPaymentRequired(false);
-    if (output !== "preview" && !validateDocument(output)) return;
+    if (output === "preview" ? standalone && !validateDocument("pdf") : !validateDocument(output)) return;
 
     inProgress.current = true;
     setBusy(output);
@@ -476,7 +523,7 @@ function DocumentForm({ accountId, expediente, companyScope, sharedCompanyIds, c
       await checkGenerationAccess(contractId, accountId, company?.id, operationId);
       const docType = expediente?.type ?? documentTypeFromName(title)?.id;
       const boldPagareDate = usesBoldNotarialDate(docType) || /^\s*pagar[eé]\b/i.test(title);
-      const prepare = () => prepareNativeDocument({ accountId, contractId, companyId: company?.id, companyProfile, operationId, sourceFormat, output: nativeFormat, markdown, fields, values, nativeVariables, allowIncomplete: output === "preview", conditionalSale: expediente?.type === "venta_condicional" || isInsuranceSale, uppercase: uppercaseValues, boldPagareDate, vehicle: expediente?.operation.vehicle });
+      const prepare = () => prepareNativeDocument({ accountId, contractId, companyId: company?.id, companyProfile, operationId, sourceFormat, output: nativeFormat, markdown, fields, values, nativeVariables, allowIncomplete: output === "preview" && !standalone, conditionalSale: expediente?.type === "venta_condicional" || isInsuranceSale, uppercase: uppercaseValues, boldPagareDate, vehicle: caseOperation?.vehicle });
       if (output === "preview") {
         const artifact = previewArtifact.current?.key === artifactKey ? previewArtifact.current.artifact : await prepare();
         if (!await isActiveAccount(accountId) || !mounted.current) return;
@@ -490,7 +537,11 @@ function DocumentForm({ accountId, expediente, companyScope, sharedCompanyIds, c
       const email: GeneratedOutput["email"] = output === "email"
         ? { to: recipient.trim(), ...(cc && { cc }), subject: subject.trim(), message, attachmentFormat }
         : undefined;
-      const record = { format: output, filename, markdown: "", ...(email && { email }), ...(company && { company }), ...(expediente && { operationId: expediente.operation.id, documentType: expediente.type }) };
+      const record = {
+        format: output, filename, markdown: "", ...(email && { email }), ...(company && { company }),
+        ...(caseContext && { operationId: caseContext.operation.id, documentType: caseContext.type }),
+        ...(individual && { clientId: individual.client.id, documentType: individual.type }),
+      };
       const payload = JSON.stringify([artifactKey, record]);
       let pending = pendingSave.current.get(payload);
       if (!pending) {
@@ -513,9 +564,12 @@ function DocumentForm({ accountId, expediente, companyScope, sharedCompanyIds, c
         title: output === "email" ? "Borrador de correo preparado" : "Documento generado",
         description: filename,
       });
-      if (expediente) {
+      if (individual) {
+        onDirty?.(false);
+        router.replace(clientDirectoryRecordHref(individual.client.id));
+      } else if (caseContext) {
         advance("document-exported");
-        router.replace(expedienteDocumentsHref(expediente.client.id, expediente.operation.id));
+        router.replace(expedienteDocumentsHref(caseContext.client.id, caseContext.operation.id));
       }
     } catch (error) {
       if (mounted.current) {
@@ -571,8 +625,8 @@ function DocumentForm({ accountId, expediente, companyScope, sharedCompanyIds, c
       <div className={styles.top}>
         <section className={`${styles.panel} ${styles.dataPanel}`} aria-labelledby="contract-data"
           data-tour={expediente && !compactTourFields ? "document-fields" : undefined}>
-          <h2 id="contract-data">Datos del contrato</h2>
-          <fieldset className={styles.dataFields} disabled={busy !== null} aria-label="Datos del contrato">
+          <h2 id="contract-data">{standalone ? "Datos de la carta" : "Datos del contrato"}</h2>
+          <fieldset className={styles.dataFields} disabled={busy !== null} aria-labelledby="contract-data">
             <DocumentCompanyPicker
               list={companies} selectedId={selectedCompany?.id} required={companyRequired} fixed={Boolean(effectiveCompanyScope)} busy={busy !== null}
               error={errors.company} trigger={companyTrigger} onSelect={selectCompany} onRetry={reloadCompanies}
@@ -587,7 +641,7 @@ function DocumentForm({ accountId, expediente, companyScope, sharedCompanyIds, c
               })}</dl>,
             }]} />}
             {context.renderControls(compactTourFields, compactTourFields && reviewAction, busy !== null)}
-            {missingWitnesses.length > 0 && <div id="company-witnesses" tabIndex={-1} className={styles.hint}>
+            {!standalone && missingWitnesses.length > 0 && <div id="company-witnesses" tabIndex={-1} className={styles.hint}>
               {companySettingsHref ? <Link href={`${companySettingsHref}#testigos`} className={styles.returnLink}>Configurar testigos de la empresa</Link>
                 : <p>Pide al responsable de la empresa que complete los testigos en Configuración.</p>}
               <p>{missingWitnesses.map(field => field.label).join(", ")}</p>
@@ -599,8 +653,8 @@ function DocumentForm({ accountId, expediente, companyScope, sharedCompanyIds, c
               <p>{missingNotaryFields.map(field => field.label).join(", ")}</p>
               {errors.notary && <p className={styles.failure} role="alert">{errors.notary}</p>}
             </div>}
-            {expediente && missingClientData.length > 0 && <p className={styles.hint}>
-              <Link href={`${expedienteHref(expediente.client.id, expediente.operation.id)}#datos-del-cliente`} className={styles.returnLink}>Completar datos del cliente en el expediente</Link>
+            {caseContext && missingClientData.length > 0 && <p className={styles.hint}>
+              <Link href={`${expedienteHref(caseContext.client.id, caseContext.operation.id)}#datos-del-cliente`} className={styles.returnLink}>Completar datos del cliente en el expediente</Link>
               {" · "}{missingClientData.map(([, label]) => label).join(", ")}
             </p>}
             {conditionalSalePlan?.monthly_plan && <MonthlyPaymentTable plan={conditionalSalePlan} />}
@@ -671,7 +725,7 @@ function DocumentForm({ accountId, expediente, companyScope, sharedCompanyIds, c
 
       </div>
 
-      <section id="email-draft" className={styles.panel} aria-labelledby="email-draft-title" hidden={!emailOpen}>
+      {!standalone && <section id="email-draft" className={styles.panel} aria-labelledby="email-draft-title" hidden={!emailOpen}>
         <h2 id="email-draft-title">Borrador de correo</h2>
         <fieldset className={styles.emailGrid} disabled={busy !== null} aria-label="Datos del borrador">
           <div className={styles.emailFields}>
@@ -754,7 +808,7 @@ function DocumentForm({ accountId, expediente, companyScope, sharedCompanyIds, c
             <Button type="button" className={styles.primary} loading={busy === "email"} disabled={(busy !== null && busy !== "email") || context.waiting || companies.kind === "loading"} onClick={() => void generate("email")}>Descargar borrador</Button>
         </div>
         {renderFeedback(true)}
-      </section>
+      </section>}
 
       <section className={styles.actionBar} aria-labelledby="document-format">
         {renderFeedback(false)}
@@ -768,10 +822,10 @@ function DocumentForm({ accountId, expediente, companyScope, sharedCompanyIds, c
               loading={busy === "preview"} disabled={(busy !== null && busy !== "preview") || context.waiting || companies.kind === "loading"} onClick={() => void generate("preview")}>
               Vista previa
             </Button>
-            <Button type="button" variant="ghost" aria-expanded={emailOpen}
+            {!standalone && <Button type="button" variant="ghost" aria-expanded={emailOpen}
               aria-controls="email-draft" disabled={busy !== null} onClick={() => setEmailOpen(open => !open)}>
               Borrador de correo
-            </Button>
+            </Button>}
             <div className={styles.downloadFormats} data-tour={expediente ? "document-export" : undefined}>
               {sourceFormat === "docx" && <Button type="button" variant="secondary" className={styles.word} loading={busy === "docx"} disabled={(busy !== null && busy !== "docx") || context.waiting || companies.kind === "loading"}
                 onClick={() => void generate("docx")}>Word</Button>}

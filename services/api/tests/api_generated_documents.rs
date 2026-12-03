@@ -23,6 +23,104 @@ const STATS: &str = "/api/v1/generated-documents/stats";
 const COMPANIES: &str = "/api/v1/companies";
 const DOCX_BYTES: &[u8] = b"PK\x03\x04 synthetic test input";
 
+#[tokio::test]
+async fn individual_document_is_saved_and_downloadable_for_a_client_without_cases() {
+    let app = TestApp::start().await;
+    let owner = app.superadmin().await;
+    let contract = app.create_contract(owner, "Carta de saldo").await;
+    let company = app.legacy_company(owner, "Empresa sintética").await;
+    let (status, client) = app
+        .post(
+            owner,
+            "/api/v1/clients",
+            json!({"name": "Cliente sintético"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{client}");
+
+    let client_id = client["id"].as_str().unwrap();
+    let client_path = format!("/api/v1/clients/{client_id}");
+    let history_path = format!("{DOCUMENTS}?client_id={client_id}");
+    let case_path = format!("{client_path}/operations");
+    let document_path = format!("{DOCUMENTS}/{}", Uuid::new_v4());
+    let artifact_path = format!("{document_path}/artifact");
+    let mut payload = pdf(&contract["id"]);
+    payload["company"] = json!({"id": company, "name": "Empresa sintética", "values": {}});
+    payload["document_type"] = json!("carta_saldo");
+    payload["client_id"] = json!(client_id);
+
+    let (status, saved) =
+        put_artifact(&app, owner, &artifact_path, &payload, PDF_MIME, PDF_BYTES).await;
+    assert_eq!(status, StatusCode::CREATED, "{saved}");
+    assert_eq!(saved["client_id"], client_id);
+    assert_eq!(saved["document_type"], "carta_saldo");
+    assert!(saved["operation_id"].is_null());
+
+    let (status, replay) =
+        put_artifact(&app, owner, &artifact_path, &payload, PDF_MIME, PDF_BYTES).await;
+    assert_eq!(status, StatusCode::OK, "{replay}");
+    assert_eq!(saved, replay);
+    let (status, history) = app.get(owner, &history_path).await;
+    assert_eq!(status, StatusCode::OK, "{history}");
+    assert_eq!(history["items"], json!([saved]));
+    let (_, global) = app.get(owner, DOCUMENTS).await;
+    assert_eq!(global["items"], history["items"]);
+    let (status, detail) = app.get(owner, &document_path).await;
+    assert_eq!(status, StatusCode::OK, "{detail}");
+    assert_eq!(detail["client_id"], client_id);
+
+    let (status, _, bytes) =
+        binary_request(&app, owner, Method::GET, &artifact_path, PDF_MIME, vec![]).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(bytes, PDF_BYTES);
+    let (status, cases) = app.get(owner, &case_path).await;
+    assert_eq!(status, StatusCode::OK, "{cases}");
+    assert_eq!(cases, json!([]));
+    let (status, error) = app.delete(owner, &client_path).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{error}");
+    assert_eq!(error_code(&error), "CLIENT_IN_USE");
+
+    payload["client_id"] = json!(Uuid::new_v4());
+    let (status, error) =
+        put_artifact(&app, owner, &artifact_path, &payload, PDF_MIME, PDF_BYTES).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{error}");
+    let fresh_path = format!("{DOCUMENTS}/{}/artifact", Uuid::new_v4());
+    let (status, error) =
+        put_artifact(&app, owner, &fresh_path, &payload, PDF_MIME, PDF_BYTES).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{error}");
+    assert_eq!(error_code(&error), "CLIENT_NOT_FOUND");
+
+    payload["operation_id"] = json!(Uuid::new_v4());
+    let (status, error) =
+        put_artifact(&app, owner, &fresh_path, &payload, PDF_MIME, PDF_BYTES).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
+
+    payload.as_object_mut().unwrap().remove("operation_id");
+    payload["client_id"] = json!(client_id);
+    payload["document_type"] = json!("entrega_documentos");
+    let (status, error) =
+        put_artifact(&app, owner, &fresh_path, &payload, PDF_MIME, PDF_BYTES).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
+
+    payload["document_type"] = json!("carta_saldo");
+    let snapshot = payload.as_object_mut().unwrap().remove("company").unwrap();
+    let (status, error) =
+        put_artifact(&app, owner, &fresh_path, &payload, PDF_MIME, PDF_BYTES).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
+
+    payload["company"] = snapshot;
+    let (status, second) =
+        put_artifact(&app, owner, &fresh_path, &payload, PDF_MIME, PDF_BYTES).await;
+    assert_eq!(status, StatusCode::CREATED, "{second}");
+    assert_ne!(second["id"], saved["id"]);
+    let (_, history) = app.get(owner, &history_path).await;
+    assert_eq!(history["total"], 2);
+    let (_, unrelated) = app
+        .get(owner, &format!("{DOCUMENTS}?client_id={}", Uuid::new_v4()))
+        .await;
+    assert_eq!(unrelated["total"], 0);
+}
+
 async fn binary_request(
     app: &TestApp,
     user: TestUser,

@@ -29,7 +29,7 @@ const { extractSalesCommitment, formatWordTemplateValue, pagareDateRuns, reviewe
 const { missingLoanVehicleFields, vehicleWrite } = await import("../app/clientes/vehicle-fields.ts");
 const { getClient, listClients, listClientTimeline, listOperations, saveClient, saveOperation } =
   await import("../app/clientes/clients-api.ts");
-const { listGeneratedDocuments } = await import("../app/contratos/generated-documents-api.ts");
+const { listGeneratedDocuments, saveGeneratedArtifact } = await import("../app/contratos/generated-documents-api.ts");
 const { clientHref, clientsHref, expedienteHref, generateFromOperationHref } = await import("../app/clientes/client-paths.ts");
 const { displayClientIdentity, displayClientPhone } = await import("../app/clientes/client-masks.ts");
 const { supabase } = await import("../lib/supabase.ts");
@@ -1589,6 +1589,49 @@ test("pagare autentico keeps both witnesses' full names in the body, abbreviates
     .children.filter(child => child.localName === "tr")[1]
     .children.filter(child => child.localName === "tc");
   assert.deepEqual(edgeSigCells.map(cell => cell.textContent.trim()), ["JUAN DE LA CRUZ", "SOFÍA REYES VEGA"]);
+});
+
+test("an individual document uses the client from the route in the artifact and history requests", async t => {
+  const accountId = "synthetic-admin";
+  const companyId = "synthetic-company";
+  const clientId = "00000000-0000-4000-8000-0000000000aa";
+  const contractId = "00000000-0000-4000-8000-0000000000bb";
+  t.mock.method(supabase.auth, "getSession", async () => ({
+    data: { session: { user: { id: accountId }, access_token: "synthetic-token" } },
+  }));
+  const requests = [];
+  const generatedId = "00000000-0000-4000-8000-0000000000cc";
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    requests.push({ url: new URL(url), body: init?.body });
+    return init.method === "PUT"
+      ? Response.json({ id: generatedId, has_artifact: true })
+      : Response.json({ items: [], total: 0, page: 1, per_page: 20 });
+  });
+  const { signal } = new AbortController();
+  await listGeneratedDocuments(accountId, { page: 1, perPage: 20, search: "", format: "all", period: "any", clientId }, signal);
+  assert.equal(requests[0].url.pathname + requests[0].url.search, `/api/v1/generated-documents?page=1&per_page=20&client_id=${clientId}`);
+  const { clientDirectoryGenerateHref, generateFromClientHref } = await import("../app/clientes/client-paths.ts");
+  assert.equal(clientDirectoryGenerateHref(clientId), `/directorio-clientes/${clientId}/generar`);
+  const link = new URL(generateFromClientHref(contractId, companyId, clientId, "carta_saldo"), "http://localhost");
+  assert.equal(link.searchParams.get("client_id"), clientId);
+  assert.equal(link.searchParams.get("document_type"), "carta_saldo");
+  assert.equal(link.searchParams.get("operation_id"), null);
+  await saveGeneratedArtifact(accountId, generatedId, contractId, {
+    format: "pdf", filename: "carta-de-saldo.pdf", markdown: "", clientId,
+    documentType: "carta_saldo", company: { id: companyId, name: "Empresa sintética", values: {} },
+  }, new Blob(["%PDF-1.4 synthetic"], { type: "application/pdf" }));
+  const metadata = JSON.parse(requests[1].body.get("metadata"));
+  assert.equal(metadata.client_id, clientId);
+  assert.equal(metadata.document_type, "carta_saldo");
+  assert.equal(metadata.company.id, companyId);
+  assert.ok(!Object.hasOwn(metadata, "operation_id"));
+});
+
+test("individual letters use only saved company values for required fields", () => {
+  assert.equal(companyProfileValue({}, "empresa_notario_nombre", false), "");
+  assert.equal(companyProfileValue({}, "empresa_testigo_richard", false), "");
+  assert.equal(companyProfileValue({ empresa_notario_nombre: " Notario sintético " }, "empresa_notario_nombre", false), "Notario sintético");
+  assert.equal(companyProfileValue({}, "empresa_notario_nombre"), companyClauseDefaults.empresa_notario_nombre);
 });
 
 test("expediente document groups cover every selectable document in lending order", async () => {

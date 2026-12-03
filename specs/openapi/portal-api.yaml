@@ -3553,6 +3553,13 @@ paths:
         schema:
           type: string
           format: uuid
+      - name: client_id
+        in: query
+        description: Only standalone documents linked to this client.
+        required: false
+        schema:
+          type: string
+          format: uuid
       responses:
         '200':
           description: A page of generated document metadata
@@ -3762,7 +3769,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
         '404':
-          description: The source contract, operation or selected company is outside the active scope
+          description: Source contract, client, operation or selected company not found or outside the active scope
           content:
             application/json:
               schema:
@@ -4579,6 +4586,12 @@ components:
       - filename
       - markdown
       properties:
+        client_id:
+          type:
+          - string
+          - 'null'
+          format: uuid
+          description: Client for a standalone Carta de saldo (Word or PDF). Requires a company and excludes operation_id.
         company:
           oneOf:
           - $ref: '#/components/schemas/CompanySnapshot'
@@ -6869,6 +6882,11 @@ components:
       - created_at
       - has_artifact
       properties:
+        client_id:
+          type:
+          - string
+          - 'null'
+          format: uuid
         company:
           oneOf:
           - $ref: '#/components/schemas/CompanySnapshot'

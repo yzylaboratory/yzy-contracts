@@ -102,6 +102,9 @@ pub struct SaveDocument {
     #[serde(skip)]
     #[schema(ignore)]
     pub(in crate::modules) document_type: Option<String>,
+    #[serde(skip)]
+    #[schema(ignore)]
+    pub(in crate::modules) client_id: Option<Uuid>,
 }
 
 #[derive(Deserialize, Validate, ToSchema)]
@@ -117,6 +120,8 @@ pub struct ArtifactMetadata {
     pub(super) company: Option<CompanySnapshot>,
     /// Client operation in the selected company, if this export uses an expediente.
     pub(super) operation_id: Option<Uuid>,
+    /// Client for a standalone Carta de saldo (Word or PDF). Requires a company and excludes operation_id.
+    pub(super) client_id: Option<Uuid>,
     #[validate(length(min = 1, max = 64))]
     pub(super) document_type: Option<String>,
 }
@@ -133,6 +138,7 @@ impl From<ArtifactMetadata> for SaveDocument {
             company: metadata.company,
             operation_id: metadata.operation_id,
             document_type: metadata.document_type,
+            client_id: metadata.client_id,
         }
     }
 }
@@ -190,6 +196,8 @@ pub struct ListDocuments {
     pub period: Option<Period>,
     /// Only documents linked to this expediente.
     pub operation_id: Option<Uuid>,
+    /// Only standalone documents linked to this client.
+    pub client_id: Option<Uuid>,
 }
 
 #[derive(Debug, Deserialize, Serialize, ToSchema, sqlx::FromRow)]
@@ -203,6 +211,8 @@ pub struct DocumentMetadata {
     pub created_at: DateTime<Utc>,
     pub has_artifact: bool,
     pub operation_id: Option<Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub client_id: Option<Uuid>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[sqlx(json(nullable))]
     pub(super) company: Option<CompanySnapshot>,

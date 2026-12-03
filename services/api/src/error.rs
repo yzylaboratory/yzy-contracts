@@ -46,7 +46,7 @@ pub enum ApiError {
     ClientNotFound,
     #[error("Ya existe un cliente con esa identificación.")]
     ClientIdentityConflict,
-    #[error("El cliente tiene expedientes y no se puede eliminar.")]
+    #[error("El cliente tiene expedientes o documentos asociados y no se puede eliminar.")]
     ClientInUse,
     #[error("No se encontró el expediente.")]
     ClientOperationNotFound,
