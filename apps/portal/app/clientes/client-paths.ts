@@ -18,8 +18,8 @@ export function clientDirectoryHref(page?: number, create = false) {
   return directoryHref("/directorio-clientes", page, create);
 }
 
-export function clientDirectoryRecordHref(clientId: string) {
-  return `/directorio-clientes/${encodeURIComponent(clientId)}`;
+export function clientDirectoryRecordHref(clientId: string, editing = false) {
+  return `/directorio-clientes/${encodeURIComponent(clientId)}${editing ? "?editar=1" : ""}`;
 }
 
 export function clientDirectoryGenerateHref(clientId: string) {

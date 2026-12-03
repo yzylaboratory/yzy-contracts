@@ -1,20 +1,23 @@
 import { LoadingBlock } from "@/components/loading/loading-ui";
 import styles from "./clients.module.css";
 
-export function ClientRowsSkeleton() {
+export function ClientRowsSkeleton({ withActions = false }: { withActions?: boolean }) {
   return (
     <ul className={styles.rows}>
       {[172, 220, 146, 196].map(width => (
-        <li key={width} className={styles.rowPlaceholder}>
-          <LoadingBlock width={width} height={18} />
-          <LoadingBlock width={105} height={13} />
+        <li key={width} className={withActions ? styles.directoryRow : styles.rowPlaceholder}>
+          <div className={styles.directoryIdentity}>
+            <LoadingBlock width={width} height={18} />
+            <LoadingBlock width={105} height={13} />
+          </div>
+          {withActions && <LoadingBlock width={208} height={36} />}
         </li>
       ))}
     </ul>
   );
 }
 
-export function ClientDirectorySkeleton() {
+export function ClientDirectorySkeleton({ withActions = false }: { withActions?: boolean }) {
   return (
     <div className={styles.panel}>
       <div className={styles.header}>
@@ -25,7 +28,7 @@ export function ClientDirectorySkeleton() {
         <LoadingBlock height={44} />
         <LoadingBlock width={82} height={44} />
       </div>
-      <ClientRowsSkeleton />
+      <ClientRowsSkeleton withActions={withActions} />
     </div>
   );
 }

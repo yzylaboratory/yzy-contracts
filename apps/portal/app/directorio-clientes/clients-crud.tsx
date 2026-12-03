@@ -1,19 +1,19 @@
 "use client";
 
-import Link from "next/link";
-import { Pencil, Trash2 } from "lucide-react";
+import { Eye, FileText, FolderPlus, Pencil, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AdminPagination } from "@/app/administracion/admin-pagination";
 import { Button } from "@/components/arc/button/button";
 import { Input } from "@/components/arc/input/input";
 import { useToastStack } from "@/components/arc/toast-stack/toast-stack";
-import { Tooltip } from "@/components/arc/tooltip/tooltip";
+import { ExpandingButtonGroup } from "@/components/arc/expanding-button-group/expanding-button-group";
+import { CaseApplicationSummary } from "@/components/case-application/case-application";
 import { LoadingContent } from "@/components/loading/loading-ui";
 import { PortalShell } from "@/components/portal-shell/portal-shell";
 import { usePortalAccess } from "@/lib/portal-access";
 import { ClientEditor } from "../clientes/client-editor";
-import { displayClientIdentity } from "../clientes/client-masks";
+import { displayClientIdentity, displayClientPhone } from "../clientes/client-masks";
 import { clientScope, directoryLocations, useClientDirectoryRevision } from "../clientes/client-navigation";
 import { clientDirectoryGenerateHref, clientDirectoryHref, clientDirectoryRecordHref, newClientExpedienteHref } from "../clientes/client-paths";
 import { ClientIndividualDocuments } from "./client-individual-documents";
@@ -153,7 +153,7 @@ function ClientCrudList({ accountId, companyId, requestedPage, creatingClient, s
           setCreatingClient(false);
           requestAnimationFrame(() => addButton.current?.focus());
         }}
-        onSaved={(client, _fromThisVisit) => {
+        onSaved={client => {
           setCreatingClient(false);
           toast({ type: "success", title: "Cliente guardado", description: client.name });
           router.push(clientDirectoryRecordHref(client.id));
@@ -175,7 +175,7 @@ function ClientCrudList({ accountId, companyId, requestedPage, creatingClient, s
           placeholder="Nombre o cédula…" defaultValue={search} autoComplete="off" maxLength={200} />
         <Button type="submit" variant="secondary">Buscar</Button>
       </form>
-      {!current ? <LoadingContent label="Cargando clientes…"><ClientRowsSkeleton /></LoadingContent> : "message" in current ? (
+      {!current ? <LoadingContent label="Cargando clientes…"><ClientRowsSkeleton withActions /></LoadingContent> : "message" in current ? (
         <div className={styles.header}>
           <p className={styles.failure} role="alert">{current.message}</p>
           <Button type="button" variant="secondary" onClick={() => setAttempt(value => value + 1)}>Reintentar</Button>
@@ -188,9 +188,8 @@ function ClientCrudList({ accountId, companyId, requestedPage, creatingClient, s
                 <ClientCrudRow
                   key={client.id}
                   client={client}
-                  deleting={deleting === client.id}
-                  disableDelete={deleting !== null && deleting !== client.id}
-                  onDelete={() => void remove(client)}
+                  disableDelete={deleting !== null}
+                  onDelete={() => remove(client)}
                 />
               ))}
             </ul>
@@ -218,12 +217,13 @@ function ClientCrudList({ accountId, companyId, requestedPage, creatingClient, s
   );
 }
 
-function ClientCrudRow({ client, deleting, disableDelete, onDelete }: {
+function ClientCrudRow({ client, disableDelete, onDelete }: {
   client: Client;
-  deleting: boolean;
   disableDelete: boolean;
-  onDelete: () => void;
+  onDelete: () => Promise<void>;
 }) {
+  const router = useRouter();
+  const record = clientDirectoryRecordHref(client.id);
   return (
     <li className={styles.directoryRow}>
       <div className={styles.directoryIdentity}>
@@ -231,42 +231,29 @@ function ClientCrudRow({ client, deleting, disableDelete, onDelete }: {
         {client.identity && <span translate="no">{displayClientIdentity(client.identity)}</span>}
         {client.phone && <span className={styles.muted}>{client.phone}</span>}
       </div>
-      <div className={styles.directoryActions}>
-        <Link className={styles.expedienteLink} href={clientDirectoryRecordHref(client.id)}
-          aria-label={`Editar cliente ${client.name}`}>
-          <Pencil size={16} aria-hidden="true" /> Editar
-        </Link>
-        <Tooltip content="Eliminar cliente">
-          <Button
-            type="button"
-            variant="ghost"
-            className={styles.deleteIconAction}
-            aria-label={`Eliminar cliente ${client.name}`}
-            loading={deleting}
-            disabled={disableDelete}
-            onClick={onDelete}
-          >
-            <Trash2 size={18} aria-hidden="true" />
-          </Button>
-        </Tooltip>
-      </div>
+      <ExpandingButtonGroup size="sm" label={`Acciones para ${client.name}`} defaultExpanded="view" items={[
+        { id: "case", label: "Expediente", icon: <FolderPlus />, onSelect: () => router.push(newClientExpedienteHref(client.id)) },
+        { id: "document", label: "Documento", icon: <FileText />, onSelect: () => router.push(clientDirectoryGenerateHref(client.id)) },
+        { id: "view", label: "Ver cliente", icon: <Eye />, onSelect: () => router.push(record) },
+        { id: "edit", label: "Editar", icon: <Pencil />, onSelect: () => router.push(clientDirectoryRecordHref(client.id, true)) },
+        { id: "delete", label: "Eliminar", icon: <Trash2 />, tone: "danger", disabled: disableDelete, onSelect: onDelete },
+      ]} />
     </li>
   );
 }
 
-export function ClientsCrudRecord({ clientId }: { clientId: string }) {
-  const { state, activeCompany } = usePortalAccess();
+export function ClientsCrudRecord({ clientId, editing }: { clientId: string; editing: boolean }) {
+  const { state } = usePortalAccess();
   const identity = state.kind === "ready" && state.identity.role === "member" && state.identity.access === "active" ? state.identity : null;
   const accountId = identity?.id;
-  return <RecordView key={`${accountId ?? "signed-out"}:${clientId}`} accountId={accountId} clientId={clientId} canCreateExpediente={Boolean(activeCompany)} />;
+  return <RecordView key={`${accountId ?? "signed-out"}:${clientId}`} accountId={accountId} clientId={clientId} editing={editing} />;
 }
 
-function RecordView({ accountId, clientId, canCreateExpediente }: { accountId?: string; clientId: string; canCreateExpediente: boolean }) {
+function RecordView({ accountId, clientId, editing }: { accountId?: string; clientId: string; editing: boolean }) {
   const router = useRouter();
   const { toast } = useToastStack();
   const changes = useUnsavedChanges();
   const [attempt, setAttempt] = useState(0);
-  const [deleting, setDeleting] = useState(false);
   const [client, setClient] = useState<Client>();
   const [failure, setFailure] = useState<string>();
 
@@ -285,32 +272,14 @@ function RecordView({ accountId, clientId, canCreateExpediente }: { accountId?: 
     return () => controller.abort();
   }, [accountId, attempt, clientId]);
 
-  async function remove() {
-    if (!accountId || !client || deleting) return;
-    if (!window.confirm(`¿Eliminar el cliente “${client.name}”? Esta acción no se puede deshacer.`)) return;
-    setDeleting(true);
-    try {
-      await deleteClient(accountId, client.id);
-      toast({ type: "success", title: "Cliente eliminado", description: client.name });
-      router.replace(clientDirectoryHref());
-    } catch (error) {
-      toast({
-        type: "error",
-        title: "No se pudo eliminar el cliente",
-        description: clientErrorMessage(error, "No se pudo eliminar el cliente. Vuelve a intentarlo."),
-      });
-      setDeleting(false);
-    }
-  }
-
   const title = client?.name ?? "Cliente";
 
   return (
     <PortalShell
       currentPage="/directorio-clientes"
       title={title}
-      titleId={client ? editClientTitleId : undefined}
-      confirmNavigation={changes.confirmNavigation}
+      titleId={client && editing ? editClientTitleId : undefined}
+      confirmNavigation={editing ? changes.confirmNavigation : undefined}
       backLink={{ href: clientDirectoryHref(), label: "Volver al directorio" }}
     >
       {!accountId ? null : failure ? (
@@ -320,43 +289,47 @@ function RecordView({ accountId, clientId, canCreateExpediente }: { accountId?: 
         </div>
       ) : !client ? (
         <LoadingContent label="Cargando cliente…"><ClientRowsSkeleton /></LoadingContent>
+      ) : editing ? (
+        <ClientEditor
+          accountId={accountId}
+          client={client}
+          pageTitleId={editClientTitleId}
+          onDirty={changes.setDirty}
+          onCancel={() => {
+            router.push(clientDirectoryHref());
+            return true;
+          }}
+          onSaved={saved => {
+            setClient(saved);
+            toast({ type: "success", title: "Cliente actualizado", description: saved.name });
+            router.replace(clientDirectoryRecordHref(saved.id));
+          }}
+        />
       ) : (
         <>
-          <div className={styles.header}>
-            <p className={styles.muted} role="status">Actualiza los datos del cliente o elimínalo si no tiene expedientes ni documentos asociados.</p>
-            <div className={styles.directoryActions}>
-              <Button type="button" variant="secondary" loading={deleting} disabled={deleting} onClick={() => void remove()}>
-                Eliminar cliente
-              </Button>
-              <Link className={styles.directoryAction} href={clientDirectoryGenerateHref(client.id)}
-                onNavigate={event => { if (!changes.confirmNavigation()) event.preventDefault(); }}>
-                Generar documento
-              </Link>
-              {canCreateExpediente && (
-                <Link className={styles.directoryAction} href={newClientExpedienteHref(client.id)}
-                  onNavigate={event => { if (!changes.confirmNavigation()) event.preventDefault(); }}>
-                  Nuevo expediente
-                </Link>
-              )}
-            </div>
-          </div>
-          <ClientEditor
-            accountId={accountId}
-            client={client}
-            pageTitleId={editClientTitleId}
-            onDirty={changes.setDirty}
-            onCancel={() => {
-              router.push(clientDirectoryHref());
-              return true;
-            }}
-            onSaved={(saved, _fromThisVisit) => {
-              setClient(saved);
-              toast({ type: "success", title: "Cliente actualizado", description: saved.name });
-            }}
-          />
+          <ClientDetails client={client} />
           <ClientIndividualDocuments accountId={accountId} clientId={client.id} />
         </>
       )}
     </PortalShell>
+  );
+}
+
+function ClientDetails({ client }: { client: Client }) {
+  const fields = [
+    ["Cédula", displayClientIdentity(client.identity ?? "")],
+    ["Teléfono", displayClientPhone(client.phone ?? "")],
+    ["Correo electrónico", client.email],
+    ["Dirección", client.address],
+    ["Origen de los ingresos", client.income_source],
+  ];
+  return (
+    <section className={styles.panel} aria-labelledby="client-details-title">
+      <h2 id="client-details-title">Datos del cliente</h2>
+      <dl className={`${styles.sectionFields} ${styles.summary}`}>
+        {fields.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || "—"}</dd></div>)}
+      </dl>
+      {client.profile && <CaseApplicationSummary data={client.profile} />}
+    </section>
   );
 }

@@ -4,7 +4,7 @@ import { ClientDirectorySkeleton } from "../clientes/clients-skeleton";
 export default function ClientDirectoryLoading() {
   return (
     <PortalLoading currentPage="/directorio-clientes" title="Clientes" label="Cargando clientes…">
-      <ClientDirectorySkeleton />
+      <ClientDirectorySkeleton withActions />
     </PortalLoading>
   );
 }
