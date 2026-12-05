@@ -89,9 +89,11 @@ export function ExpedienteDocuments({ accountId, clientId, operationId, action, 
   const current = result?.attempt === attempt ? result : undefined;
   const loaded = current && "items" in current ? current.items : undefined;
   const loanAvailable = Boolean(loan && !loanApplicationDocumentState(loan.client, loan.operation).blocked);
-  const selectedDocuments = loaded?.filter(record => record.hasArtifact && selectedIds.has(record.id)) ?? [];
+  const downloadableDocuments = loaded?.filter(record => record.hasArtifact) ?? [];
+  const selectedDocuments = downloadableDocuments.filter(record => selectedIds.has(record.id));
   const loanSelected = loanAvailable && selectedIds.has(loanSelectionId);
   const selectionCount = selectedDocuments.length + Number(loanSelected);
+  const downloadableCount = downloadableDocuments.length + Number(loanAvailable);
   const lastPage = Math.max(1, Math.ceil((loaded?.length ?? 0) / pageSize));
   const showLoan = page === 1 && Boolean(loan);
   const items = loaded?.slice((page - 1) * pageSize, page * pageSize) ?? [];
@@ -229,7 +231,7 @@ export function ExpedienteDocuments({ accountId, clientId, operationId, action, 
         {action}
       </div>
     </div>
-    {(loanAvailable || loaded?.some(record => record.hasArtifact)) && <div className={styles.actions}>
+    {downloadableCount > 0 && <div className={styles.actions}>
       <Button type="button" variant="secondary" aria-pressed={selecting} disabled={downloadingZip}
         onClick={() => {
           if (selecting) setSelectedIds(new Set());
@@ -238,6 +240,14 @@ export function ExpedienteDocuments({ accountId, clientId, operationId, action, 
         Seleccionar
       </Button>
       {selecting && <>
+        <Button type="button" variant="secondary"
+          disabled={!current || downloadingZip || selectionCount === downloadableCount}
+          onClick={() => setSelectedIds(new Set([
+            ...downloadableDocuments.map(record => record.id),
+            ...(loanAvailable ? [loanSelectionId] : []),
+          ]))}>
+          Seleccionar todo
+        </Button>
         <span className={styles.muted} role="status">
           {downloadingZip ? "Preparando ZIP…" : `${selectionCount} ${selectionCount === 1 ? "documento seleccionado" : "documentos seleccionados"}`}
         </span>
