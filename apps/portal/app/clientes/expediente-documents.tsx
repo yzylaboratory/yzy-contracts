@@ -82,6 +82,7 @@ export function ExpedienteDocuments({ accountId, clientId, operationId, action, 
   const previewTrigger = useRef<HTMLButtonElement | null>(null);
   const pending = useRef(false);
   const archiveRequest = useRef<AbortController | null>(null);
+  const [selecting, setSelecting] = useState(false);
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [downloadingZip, setDownloadingZip] = useState(false);
   useEffect(() => () => archiveRequest.current?.abort(), []);
@@ -181,7 +182,7 @@ export function ExpedienteDocuments({ accountId, clientId, operationId, action, 
   }
 
   async function downloadSelected() {
-    if (pending.current || selectionCount === 0) return;
+    if (!selecting || pending.current || selectionCount === 0) return;
     pending.current = true;
     const controller = new AbortController();
     archiveRequest.current = controller;
@@ -219,6 +220,7 @@ export function ExpedienteDocuments({ accountId, clientId, operationId, action, 
         <ExpedienteDocumentRegeneration accountId={accountId} clientId={clientId} operationId={operationId}
           hasLoan={Boolean(loan)} disabled={downloadingZip || (loaded?.length === 0 && !loan)}
           onRefreshed={() => {
+            setSelecting(false);
             setSelectedIds(new Set());
             setPage(1);
             setAttempt(value => value + 1);
@@ -228,14 +230,23 @@ export function ExpedienteDocuments({ accountId, clientId, operationId, action, 
       </div>
     </div>
     {(loanAvailable || loaded?.some(record => record.hasArtifact)) && <div className={styles.actions}>
-      <span className={styles.muted} role="status">
-        {downloadingZip ? "Preparando ZIP…" : `${selectionCount} ${selectionCount === 1 ? "documento seleccionado" : "documentos seleccionados"}`}
-      </span>
-      <Button type="button" variant="secondary" loading={downloadingZip}
-        disabled={!current || selectionCount === 0 || Boolean(busy) || downloadingZip}
-        onClick={() => void downloadSelected()}>
-        <Download size={16} aria-hidden="true" /> Descargar selección (ZIP)
+      <Button type="button" variant="secondary" aria-pressed={selecting} disabled={downloadingZip}
+        onClick={() => {
+          if (selecting) setSelectedIds(new Set());
+          setSelecting(!selecting);
+        }}>
+        Seleccionar
       </Button>
+      {selecting && <>
+        <span className={styles.muted} role="status">
+          {downloadingZip ? "Preparando ZIP…" : `${selectionCount} ${selectionCount === 1 ? "documento seleccionado" : "documentos seleccionados"}`}
+        </span>
+        <Button type="button" variant="secondary" loading={downloadingZip}
+          disabled={!current || selectionCount === 0 || Boolean(busy) || downloadingZip}
+          onClick={() => void downloadSelected()}>
+          <Download size={16} aria-hidden="true" /> Descargar selección (ZIP)
+        </Button>
+      </>}
     </div>}
     {loan && <LoanApplicationIncompleteActions client={loan.client} operation={loan.operation}
       onCompleteClient={loan.onCompleteClient} onCompleteApplication={loan.onCompleteApplication} />}
@@ -246,7 +257,7 @@ export function ExpedienteDocuments({ accountId, clientId, operationId, action, 
           content: <ul className={styles.documentStageList}>
             {group.showLoan && loan && <li className={styles.documentStageEntry}>
               <div className={styles.documentSelection}>
-                {loanAvailable && <SelectDocument name="Solicitud de préstamo" selected={loanSelected}
+                {selecting && loanAvailable && <SelectDocument name="Solicitud de préstamo" selected={loanSelected}
                   disabled={downloadingZip} onChange={() => toggleDocument(loanSelectionId)} />}
                 <div>
                   <span className={styles.documentName}>Solicitud de préstamo</span>
@@ -261,7 +272,7 @@ export function ExpedienteDocuments({ accountId, clientId, operationId, action, 
             </li>}
             {group.items.map(record => <li key={record.id} className={styles.documentStageEntry}>
               <div className={styles.documentSelection}>
-                {record.hasArtifact && <SelectDocument name={`${expedienteDocumentLabel(record.contractName)} (${formatLabel[record.format]})`}
+                {selecting && record.hasArtifact && <SelectDocument name={`${expedienteDocumentLabel(record.contractName)} (${formatLabel[record.format]})`}
                   selected={selectedIds.has(record.id)} disabled={downloadingZip} onChange={() => toggleDocument(record.id)} />}
                 <div>
                   <span className={styles.documentName}>{expedienteDocumentLabel(record.contractName)}</span>
