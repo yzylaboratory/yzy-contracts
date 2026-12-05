@@ -19,6 +19,7 @@ const eventLabels: Record<ClientTimelineEvent["kind"], string> = {
 
 const fieldLabels = new Map<string, string>([
   ["name", "Nombre completo"],
+  ["is_draft", "Estado del registro"],
   ["identity", "Cédula"],
   ["address", "Dirección"],
   ["phone", "Teléfono"],
@@ -82,7 +83,10 @@ function formatChangeValue(field: string, value: ClientTimelineValue) {
     if (field === "financing.monthly_plan.monthly_rate_basis_points") return `${numbers.format(value / 100)} %`;
     return numbers.format(value);
   }
-  if (typeof value === "boolean") return value ? "Sí" : "No";
+  if (typeof value === "boolean") {
+    if (field === "is_draft") return value ? "Borrador" : "Registrado";
+    return value ? "Sí" : "No";
+  }
   if (!Array.isArray(value) && typeof value.date === "string" && typeof value.amount_minor === "number") {
     return `${calendarDate(value.date)} · ${paymentAmount(value.amount_minor)}`;
   }

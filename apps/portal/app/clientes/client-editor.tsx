@@ -36,6 +36,7 @@ export function ClientEditor({ accountId, client, pageTitleId, onSaved, onCancel
   forLoan?: boolean;
 }) {
   const formId = useId();
+  const [savingDraft, setSavingDraft] = useState(false);
   const [errors, setErrors] = useState<Partial<Record<FieldKey, string>>>({});
   const originalIdentity = client?.identity ?? "";
   const originalPhone = client?.phone ?? "";
@@ -54,8 +55,10 @@ export function ClientEditor({ accountId, client, pageTitleId, onSaved, onCancel
     profile: client?.profile ?? {},
   } satisfies ClientDraft), onDirty);
   const heading = useRef<HTMLHeadingElement>(null);
-  const missing = forLoan ? missingLoanClientFields(draft) : [];
-  const hasRequiredFields = draft.name.trim().length > 0 && missing.length === 0;
+  const missing = forLoan || client?.is_draft ? missingLoanClientFields(draft) : [];
+  const hasName = Boolean(draft.name.trim());
+  const hasRequiredFields = hasName && (!forLoan || missing.length === 0);
+  const canUseDraft = !client || client.is_draft === true;
   const topActions = !onBack && Boolean(onCancel);
 
   useEffect(() => {
@@ -85,7 +88,9 @@ export function ClientEditor({ accountId, client, pageTitleId, onSaved, onCancel
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving || !hasRequiredFields) return;
+    const submitter = (event.nativeEvent as SubmitEvent).submitter;
+    const asDraft = submitter instanceof HTMLButtonElement && submitter.value === "draft" && canUseDraft;
+    if (saving || (asDraft ? !hasName : !hasRequiredFields)) return;
     const form = event.currentTarget;
     const values: ClientWrite = { name: draft.name.trim() };
     const nextErrors: typeof errors = {};
@@ -127,8 +132,26 @@ export function ClientEditor({ accountId, client, pageTitleId, onSaved, onCancel
       if (draft.profile && hasClientProfile(draft.profile)) values.profile = draft.profile;
       else if (client?.profile) values.profile = null;
     }
-    void save(() => saveClient(accountId, client?.id, values), "No se pudo guardar el cliente. Intenta de nuevo.");
+    if (asDraft || client?.is_draft) values.is_draft = asDraft;
+    setSavingDraft(asDraft);
+    void save(() => saveClient(accountId, client?.id, values), asDraft
+      ? "No se pudo guardar el borrador. Intenta de nuevo."
+      : "No se pudo guardar el cliente. Intenta de nuevo.");
   }
+
+  const missingNotice = missing.length > 0 && <p className={styles.muted} role="status">
+    {forLoan ? "Faltan" : "Para un expediente faltan"} {missing.length} datos. Siguiente pendiente: {missing[0]}.
+  </p>;
+
+  const saveActions = <>
+    <Button type="submit" form={formId} disabled={!hasRequiredFields || saving} loading={saving && !savingDraft}>
+      {saving && !savingDraft ? "Guardando…" : "Guardar cliente"}
+    </Button>
+    {canUseDraft && <Button type="submit" form={formId} value="draft" variant="secondary"
+      disabled={!hasName || saving} loading={saving && savingDraft}>
+      {saving && savingDraft ? "Guardando…" : "Guardar como borrador"}
+    </Button>}
+  </>;
 
   return (
     <section className={styles.panel} aria-labelledby={pageTitleId ?? "client-editor-title"} data-tour={!client ? "client-form" : undefined}>
@@ -137,12 +160,12 @@ export function ClientEditor({ accountId, client, pageTitleId, onSaved, onCancel
           {!pageTitleId && <h2 id="client-editor-title" ref={heading} tabIndex={-1}>{client ? "Editar cliente" : "Nuevo cliente"}</h2>}
           {topActions && <div className={styles.actions}>
             <Button type="button" variant="secondary" disabled={saving} onClick={() => { if (onCancel?.()) discardDraft(); }}>Cancelar</Button>
-            <Button type="submit" form={formId} disabled={!hasRequiredFields} loading={saving}>{saving ? "Guardando…" : "Guardar cliente"}</Button>
+            {saveActions}
           </div>}
         </div>
       )}
       {topActions && failure && <p className={styles.failure} role="alert">{failure}</p>}
-      {topActions && missing.length > 0 && <p className={styles.muted} role="status">Faltan {missing.length} datos. Siguiente pendiente: {missing[0]}.</p>}
+      {topActions && missingNotice}
       <form id={formId} className={`${styles.stack} ${styles.uppercaseForm}`} noValidate onSubmit={submit}>
         {!client && <DocumentScan title="Rellenar con la cédula" disabled={saving}
           options={[{ value: "dominican_id_card", label: "Cédula", uploadLabel: "Sube la cédula", hint: "Foto o PDF del frente de la cédula, nueva o anterior. Puedes agregar el reverso." }]}
@@ -264,12 +287,12 @@ export function ClientEditor({ accountId, client, pageTitleId, onSaved, onCancel
           onChange={profile => updateDraft({ ...draft, profile })} />
         {!topActions && <>
           {failure && <p className={styles.failure} role="alert">{failure}</p>}
-          {missing.length > 0 && <p className={styles.muted} role="status">Faltan {missing.length} datos. Siguiente pendiente: {missing[0]}.</p>}
+          {missingNotice}
           <div className={styles.actions}>
             {onBack ? <Button type="button" variant="secondary" disabled={saving} onClick={onBack}>
               <ArrowLeft size={16} aria-hidden="true" /> Atrás
             </Button> : <Button type="button" variant="secondary" disabled={saving} onClick={() => { if (onCancel?.()) discardDraft(); }}>Cancelar</Button>}
-            <Button type="submit" disabled={!hasRequiredFields} loading={saving}>{saving ? "Guardando…" : "Guardar cliente"}</Button>
+            {saveActions}
           </div>
         </>}
       </form>

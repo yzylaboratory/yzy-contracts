@@ -5543,6 +5543,8 @@ components:
           type:
           - string
           - 'null'
+        is_draft:
+          type: boolean
         name:
           type: string
         phone:
@@ -5603,6 +5605,9 @@ components:
           type:
           - string
           - 'null'
+        is_draft:
+          type: boolean
+          description: Omit to keep the current registration state.
         name:
           type: string
           maxLength: 200
@@ -5776,6 +5781,9 @@ components:
           type:
           - string
           - 'null'
+        is_draft:
+          type: boolean
+          description: Save an incomplete registration in the client directory.
         name:
           type: string
           maxLength: 200

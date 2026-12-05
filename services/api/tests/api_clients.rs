@@ -36,6 +36,48 @@ async fn set_scope(app: &TestApp, actor: TestUser, contract: &Value, scope: Valu
 }
 
 #[tokio::test]
+async fn incomplete_client_draft_can_be_found_resumed_and_completed() {
+    let app = TestApp::start().await;
+    let admin = app.superadmin().await;
+    let (status, draft) = app
+        .post(
+            admin,
+            CLIENTS,
+            json!({
+                "name": "Cliente borrador sintético",
+                "phone": "809-555-0110",
+                "is_draft": true
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{draft}");
+    assert_eq!(draft["is_draft"], true);
+    assert!(draft["identity"].is_null());
+
+    let path = format!("{CLIENTS}/{}", draft["id"].as_str().unwrap());
+    let (_, directory) = app.get(admin, &format!("{CLIENTS}?q=borrador")).await;
+    assert_eq!(directory["items"], json!([draft]));
+
+    let (status, saved) = app
+        .patch(admin, &path, json!({"email": "prueba@example.test"}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["is_draft"], true);
+    assert_eq!(saved["phone"], "809-555-0110");
+
+    let (status, finished) = app.patch(admin, &path, json!({"is_draft": false})).await;
+    assert_eq!(status, StatusCode::OK, "{finished}");
+    assert_eq!(finished["is_draft"], false);
+    let (_, fetched) = app.get(admin, &path).await;
+    assert_eq!(fetched, finished);
+    assert_eq!(fetched["email"], "prueba@example.test");
+    assert_eq!(
+        add_client(&app, admin, "Cliente normal sintético").await["is_draft"],
+        false
+    );
+}
+
+#[tokio::test]
 async fn case_references_are_reserved_by_company_and_stable_under_concurrent_creation() {
     let app = TestApp::start().await;
     let admin = app.superadmin().await;

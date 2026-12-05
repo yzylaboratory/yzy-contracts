@@ -126,6 +126,8 @@ test("client routes are global and each expediente has its own company, history,
   await listClients(accountId, { page: 2, perPage: 20, search: "demo" }, signal);
   await getClient(accountId, clientId, signal);
   await saveClient(accountId, undefined, { name: "Cliente Sintético" });
+  await saveClient(accountId, undefined, { name: "Cliente Sintético", is_draft: true });
+  await saveClient(accountId, clientId, { name: "Cliente Sintético", is_draft: false });
   await listClientTimeline(accountId, clientId, 1, signal);
   await listClientTimeline(accountId, clientId, 2, signal, operationId);
   await listGeneratedDocuments(accountId, { page: 2, perPage: 20, search: "", format: "all", period: "any", operationId }, signal);
@@ -138,6 +140,8 @@ test("client routes are global and each expediente has its own company, history,
     ["/api/v1/clients?page=2&per_page=20&q=demo", "GET", null],
     [`/api/v1/clients/${clientId}`, "GET", null],
     ["/api/v1/clients", "POST", { name: "Cliente Sintético" }],
+    ["/api/v1/clients", "POST", { name: "Cliente Sintético", is_draft: true }],
+    [`/api/v1/clients/${clientId}`, "PATCH", { name: "Cliente Sintético", is_draft: false }],
     [`/api/v1/clients/${clientId}/timeline?page=1&per_page=20`, "GET", null],
     [`/api/v1/clients/${clientId}/timeline?page=2&per_page=20&operation_id=${operationId}`, "GET", null],
     [`/api/v1/generated-documents?page=2&per_page=20&operation_id=${operationId}`, "GET", null],

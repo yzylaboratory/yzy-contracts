@@ -6,6 +6,7 @@ use uuid::Uuid;
 use super::dto::{Client, Operation, TimelineChange};
 
 const CLIENT_FIELDS: &[&str] = &[
+    "is_draft",
     "name",
     "identity",
     "address",

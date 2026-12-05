@@ -5,6 +5,7 @@ import { Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AdminPagination } from "@/app/administracion/admin-pagination";
+import { Badge } from "@/components/arc/badge/badge";
 import { Button } from "@/components/arc/button/button";
 import { Input } from "@/components/arc/input/input";
 import { useToastStack } from "@/components/arc/toast-stack/toast-stack";
@@ -18,7 +19,7 @@ import { ClientEditor } from "./client-editor";
 import { displayClientIdentity } from "./client-masks";
 import { clientErrorMessage, deleteExpediente, listClients, listExpedientes, type Client, type ClientPage, type ExpedienteListItem, type ExpedientePage } from "./clients-api";
 import { clientDraftKey, clientScope, directoryLocations, hasClientDraft, useClientDirectoryRevision } from "./client-navigation";
-import { clientsHref, expedienteDetails, expedienteHref, newClientExpedienteHref } from "./client-paths";
+import { clientDirectoryRecordHref, clientsHref, expedienteDetails, expedienteHref, newClientExpedienteHref } from "./client-paths";
 import { ClientRowsSkeleton } from "./clients-skeleton";
 import { operationStatusLabel } from "./expediente-status";
 import { useUnsavedChanges } from "./use-unsaved-changes";
@@ -169,6 +170,11 @@ function ClientList({ accountId, identity, companyId, requestedPage, choosingCli
     }}
     onSaved={(client, fromThisVisit) => {
       setCreatingClient(false);
+      if (client.is_draft) {
+        setCreated(client);
+        requestAnimationFrame(() => addButton.current?.focus());
+        return;
+      }
       advance("client-saved");
       if (fromThisVisit) router.push(newClientExpedienteHref(client.id));
       else {
@@ -190,7 +196,10 @@ function ClientList({ accountId, identity, companyId, requestedPage, choosingCli
           <Link className={styles.directoryAction} href={clientsHref(undefined, true)} data-tour="client-start">Nuevo expediente</Link>
         )}
       </div>
-      {created && <p className={styles.muted} role="status">Cliente registrado. <Link href={newClientExpedienteHref(created.id)}>Continuar con {created.name}</Link></p>}
+      {created && <p className={styles.muted} role="status">
+        {created.is_draft ? <>Borrador guardado. <Link href={clientDirectoryRecordHref(created.id, true)}>Editar a {created.name}</Link></>
+          : <>Cliente registrado. <Link href={newClientExpedienteHref(created.id)}>Continuar con {created.name}</Link></>}
+      </p>}
       <form className={styles.search} onSubmit={submitSearch}>
         <Input ref={searchField} name="search" type="search" label={choosingClient ? "Buscar clientes" : "Buscar expedientes"}
           placeholder={choosingClient ? "Nombre o cédula…" : "Referencia, cliente o vehículo…"} defaultValue={search} autoComplete="off" maxLength={200} />
@@ -238,7 +247,10 @@ function ClientRow({ client, onSelect }: { client: Client; onSelect: () => void 
   return (
     <li className={styles.directoryRow}>
       <div className={styles.directoryIdentity}>
-        <strong>{client.name}</strong>
+        <div className={styles.actions}>
+          <strong>{client.name}</strong>
+          {client.is_draft && <Badge size="sm">Borrador</Badge>}
+        </div>
         {client.identity && <span translate="no">{displayClientIdentity(client.identity)}</span>}
       </div>
       <Link className={styles.expedienteLink} href={newClientExpedienteHref(client.id)}

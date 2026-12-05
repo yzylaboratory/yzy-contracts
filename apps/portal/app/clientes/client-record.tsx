@@ -136,8 +136,8 @@ function RecordContents({ accountId, companies, activeCompanyId, clientId, exped
   const { client, operation } = current;
   if (editor?.kind === "client") return <ClientEditor accountId={accountId} client={client} forLoan={editor.forLoan} onDirty={markEditorDirty} onCancel={cancel} onSaved={saved => {
     setRecord({ ...current, client: saved });
-    setNotice("Datos del cliente actualizados.");
-    if (editor.forLoan && !creating) {
+    setNotice(saved.is_draft ? "Borrador guardado." : "Datos del cliente actualizados.");
+    if (editor.forLoan && !creating && !saved.is_draft) {
       recordEditors.delete(scope);
       setEditor({ kind: "loan-application" });
     } else closeEditor("edit-client");

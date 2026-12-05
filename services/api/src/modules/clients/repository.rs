@@ -107,8 +107,8 @@ pub(super) async fn create_client_in_transaction(
     body: ClientPatch,
 ) -> Result<Client, ApiError> {
     let saved: Client = sqlx::query_as(
-        "INSERT INTO clients (name, identity, address, phone, email, income_source, profile)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
+        "INSERT INTO clients (name, identity, address, phone, email, income_source, profile, is_draft)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
          RETURNING *",
     )
     .bind(body.name)
@@ -118,6 +118,7 @@ pub(super) async fn create_client_in_transaction(
     .bind(body.email.flatten())
     .bind(body.income_source.flatten())
     .bind(body.profile.flatten().map(Json))
+    .bind(body.is_draft.unwrap_or_default())
     .fetch_one(&mut **tx)
     .await
     .map_err(client_write_error)?;
@@ -279,6 +280,7 @@ pub(super) async fn update_client(
            email = CASE WHEN $9 THEN $10 ELSE email END,
            income_source = CASE WHEN $11 THEN $12 ELSE income_source END,
            profile = CASE WHEN $13 THEN $14 ELSE profile END,
+           is_draft = COALESCE($15, is_draft),
            updated_at = statement_timestamp()
          WHERE id = resolve_client_id($1)
          RETURNING *",
@@ -297,6 +299,7 @@ pub(super) async fn update_client(
     .bind(body.income_source.flatten())
     .bind(body.profile.is_some())
     .bind(body.profile.flatten().map(Json))
+    .bind(body.is_draft)
     .fetch_optional(&mut *tx)
     .await
     .map_err(client_write_error)?;

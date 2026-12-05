@@ -440,6 +440,7 @@ pub(super) async fn create_client_from_prospect(
         prospect.position,
     );
     let mut patch = ClientPatch {
+        is_draft: None,
         name: Some(prospect.name),
         identity: Some(Some(prospect.identity)),
         address: Some(Some(prospect.address)),

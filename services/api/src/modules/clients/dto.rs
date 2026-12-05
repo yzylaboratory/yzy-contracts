@@ -55,6 +55,8 @@ fn default_per_page() -> i64 {
 #[derive(Debug, Deserialize, Serialize, ToSchema, sqlx::FromRow)]
 pub(super) struct Client {
     pub id: Uuid,
+    #[serde(default)]
+    pub is_draft: bool,
     pub name: String,
     pub identity: Option<String>,
     pub address: Option<String>,
@@ -176,6 +178,9 @@ pub(super) struct ClientTimelinePage {
 #[derive(Debug, Deserialize, Validate, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct ClientWrite {
+    /// Save an incomplete registration in the client directory.
+    #[serde(default)]
+    pub is_draft: bool,
     #[schema(min_length = 1, max_length = 200)]
     pub name: String,
     pub identity: Option<String>,
@@ -189,6 +194,10 @@ pub(super) struct ClientWrite {
 #[derive(Debug, Deserialize, Validate, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct ClientPatch {
+    /// Omit to keep the current registration state.
+    #[serde(default, deserialize_with = "non_null_patch")]
+    #[schema(nullable = false)]
+    pub is_draft: Option<bool>,
     #[serde(default, deserialize_with = "non_null_patch")]
     #[schema(nullable = false, min_length = 1, max_length = 200)]
     pub name: Option<String>,
@@ -216,6 +225,7 @@ impl From<ClientWrite> for ClientPatch {
     fn from(body: ClientWrite) -> Self {
         Self {
             name: Some(body.name),
+            is_draft: Some(body.is_draft),
             identity: Some(body.identity),
             address: Some(body.address),
             phone: Some(body.phone),

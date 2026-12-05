@@ -1,9 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { Eye, FileText, FolderPlus, Pencil, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AdminPagination } from "@/app/administracion/admin-pagination";
+import { Badge } from "@/components/arc/badge/badge";
 import { Button } from "@/components/arc/button/button";
 import { Input } from "@/components/arc/input/input";
 import { useToastStack } from "@/components/arc/toast-stack/toast-stack";
@@ -155,7 +157,7 @@ function ClientCrudList({ accountId, companyId, requestedPage, creatingClient, s
         }}
         onSaved={client => {
           setCreatingClient(false);
-          toast({ type: "success", title: "Cliente guardado", description: client.name });
+          toast({ type: "success", title: client.is_draft ? "Borrador guardado" : "Cliente guardado", description: client.name });
           router.push(clientDirectoryRecordHref(client.id));
         }}
       />
@@ -227,11 +229,14 @@ function ClientCrudRow({ client, disableDelete, onDelete }: {
   return (
     <li className={styles.directoryRow}>
       <div className={styles.directoryIdentity}>
-        <strong>{client.name}</strong>
+        <div className={styles.actions}>
+          <strong>{client.name}</strong>
+          {client.is_draft && <Badge size="sm">Borrador</Badge>}
+        </div>
         {client.identity && <span translate="no">{displayClientIdentity(client.identity)}</span>}
         {client.phone && <span className={styles.muted}>{client.phone}</span>}
       </div>
-      <ExpandingButtonGroup size="sm" label={`Acciones para ${client.name}`} defaultExpanded="view" items={[
+      <ExpandingButtonGroup size="sm" label={`Acciones para ${client.name}`} defaultExpanded={client.is_draft ? "edit" : "view"} items={[
         { id: "case", label: "Expediente", icon: <FolderPlus />, onSelect: () => router.push(newClientExpedienteHref(client.id)) },
         { id: "document", label: "Documento", icon: <FileText />, onSelect: () => router.push(clientDirectoryGenerateHref(client.id)) },
         { id: "view", label: "Ver cliente", icon: <Eye />, onSelect: () => router.push(record) },
@@ -301,7 +306,7 @@ function RecordView({ accountId, clientId, editing }: { accountId?: string; clie
           }}
           onSaved={saved => {
             setClient(saved);
-            toast({ type: "success", title: "Cliente actualizado", description: saved.name });
+            toast({ type: "success", title: saved.is_draft ? "Borrador guardado" : "Cliente actualizado", description: saved.name });
             router.replace(clientDirectoryRecordHref(saved.id));
           }}
         />
@@ -325,7 +330,13 @@ function ClientDetails({ client }: { client: Client }) {
   ];
   return (
     <section className={styles.panel} aria-labelledby="client-details-title">
-      <h2 id="client-details-title">Datos del cliente</h2>
+      <div className={styles.header}>
+        <h2 id="client-details-title">Datos del cliente</h2>
+        {client.is_draft && <div className={styles.actions}>
+          <Badge size="sm">Borrador</Badge>
+          <Link className={styles.directoryAction} href={clientDirectoryRecordHref(client.id, true)}>Completar datos</Link>
+        </div>}
+      </div>
       <dl className={`${styles.sectionFields} ${styles.summary}`}>
         {fields.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || "—"}</dd></div>)}
       </dl>

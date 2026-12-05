@@ -2,6 +2,7 @@ import type { CaseApplication, ClientProfile } from "@/components/case-applicati
 import { api, apiBlob, ApiError } from "@/lib/api";
 
 export type ClientWrite = {
+  is_draft?: boolean;
   name: string;
   identity?: string | null;
   address?: string | null;
