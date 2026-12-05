@@ -6,7 +6,7 @@ import { ExpedienteDocumentGeneration } from "../../expediente-document-generati
 export const metadata: Metadata = { title: "Generar Documento | YZY Contracts" };
 
 export default async function ExpedienteDocumentPage({ params, searchParams }: PageProps<"/clientes/[id]/generar">) {
-  const [{ id }, { expediente }] = await Promise.all([params, searchParams]);
+  const [{ id }, { expediente, formulario }] = await Promise.all([params, searchParams]);
   if (!isRecordId(id) || typeof expediente !== "string" || !isRecordId(expediente)) redirect(clientsHref());
-  return <ExpedienteDocumentGeneration clientId={id} expedienteId={expediente} />;
+  return <ExpedienteDocumentGeneration clientId={id} expedienteId={expediente} oneAlliance={formulario === "one-alliance"} />;
 }

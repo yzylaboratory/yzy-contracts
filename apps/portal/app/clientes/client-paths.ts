@@ -42,6 +42,10 @@ export function expedienteDocumentsHref(clientId: string, expedienteId: string) 
   return `${clientHref(clientId)}/generar?${new URLSearchParams({ expediente: expedienteId })}`;
 }
 
+export function oneAllianceExpedienteHref(clientId: string, expedienteId: string) {
+  return `${expedienteDocumentsHref(clientId, expedienteId)}&formulario=one-alliance`;
+}
+
 export function expedienteDetails(operation: Pick<Operation, "id" | "reference" | "contract_date" | "vehicle">) {
   const { registration_number, plate, make, model } = operation.vehicle;
   const vehicle = [make, model, plate ?? registration_number].filter(Boolean).join(" · ");
