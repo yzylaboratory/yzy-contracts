@@ -36,8 +36,8 @@ export function LoanApplicationIncompleteActions({ client, operation, onComplete
 }
 
 /** Icon actions for the documents table row. */
-export function LoanApplicationDownload({ accountId, client, operation, format, filename }: {
-  accountId: string; client: Client; operation: Operation; format: "pdf" | "docx"; filename?: string;
+export function LoanApplicationDownload({ accountId, client, operation, format, filename, disabled = false }: {
+  accountId: string; client: Client; operation: Operation; format: "pdf" | "docx"; filename?: string; disabled?: boolean;
 }) {
   const downloadButton = useRef<HTMLButtonElement>(null);
   const previewButton = useRef<HTMLButtonElement>(null);
@@ -90,14 +90,14 @@ export function LoanApplicationDownload({ accountId, client, operation, format, 
       <Tooltip content="Vista previa">
         <Button ref={previewButton} type="button" variant="ghost" className={`${table.rowAction} ${styles.documentAction}`}
           aria-label="Vista previa de la solicitud de préstamo" aria-haspopup="dialog"
-          disabled={blocked || busy === "download"} loading={busy === "preview"} onClick={() => void preview()}>
+          disabled={disabled || blocked || busy === "download"} loading={busy === "preview"} onClick={() => void preview()}>
           <Eye size={18} aria-hidden="true" />
         </Button>
       </Tooltip>
       <Tooltip content={format === "docx" ? "Descargar Word" : "Descargar PDF"}>
         <Button ref={downloadButton} type="button" variant="ghost" className={`${table.rowAction} ${styles.documentAction}`}
           aria-label={`Descargar solicitud de préstamo en ${format === "docx" ? "Word" : "PDF"}`}
-          disabled={blocked || busy === "preview"} loading={busy === "download"} onClick={() => void download()}>
+          disabled={disabled || blocked || busy === "preview"} loading={busy === "download"} onClick={() => void download()}>
           <Download size={18} aria-hidden="true" />
         </Button>
       </Tooltip>

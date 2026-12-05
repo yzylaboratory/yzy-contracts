@@ -799,3 +799,32 @@
   border: 1px solid var(--border);
   border-radius: 16px;
 }
+
+.documentSelection {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-inline-size: 0;
+}
+
+.documentCheck {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 44px;
+  block-size: 44px;
+  cursor: pointer;
+}
+
+.documentCheck input {
+  inline-size: 18px;
+  block-size: 18px;
+  margin: 0;
+  accent-color: var(--foreground);
+  cursor: inherit;
+}
+
+.documentCheck input:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 3px;
+}

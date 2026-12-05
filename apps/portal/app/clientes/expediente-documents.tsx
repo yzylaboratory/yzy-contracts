@@ -13,13 +13,14 @@ import { getGeneratedArtifact, getGeneratedDocument, listGeneratedDocuments, ren
 import { isActiveAccount } from "@/lib/api";
 import { recordPortalActivity } from "@/lib/activity";
 import table from "@/app/contratos/contracts.module.css";
-import { clientErrorMessage, type Client, type Operation } from "./clients-api";
+import { clientErrorMessage, getLoanApplicationDocument, type Client, type Operation } from "./clients-api";
 import { ExpedienteDocumentRegeneration } from "./expediente-document-regeneration";
 import { expedienteDocumentGroups, expedienteDocumentPosition } from "./expediente-document-groups";
 import { documentTypeFromName } from "./document-template-match";
 import { expedienteDocumentLabel, expedienteDownloadFilename } from "./expediente-document-label";
 import { DocumentsRowsSkeleton } from "./clients-skeleton";
-import { LoanApplicationDownload, LoanApplicationIncompleteActions } from "./loan-application-download";
+import { LoanApplicationDownload, LoanApplicationIncompleteActions, loanApplicationDocumentState } from "./loan-application-download";
+import { expedienteDocumentArchive } from "./expediente-document-archive";
 import styles from "./clients.module.css";
 
 const pageSize = 20;
@@ -31,6 +32,29 @@ function position(record: GeneratedDocumentMetadata) {
   return expedienteDocumentPosition(record.documentType ?? documentTypeFromName(record.contractName)?.id);
 }
 type DocumentAction = "preview" | "download";
+
+const loanSelectionId = "solicitud_prestamo";
+const loanFilename = "Solicitud de préstamo.docx";
+
+async function loadDocumentAttachment(accountId: string, record: GeneratedDocumentMetadata) {
+  const format = record.format === "email"
+    ? (await getGeneratedDocument(accountId, record.id)).email?.attachmentFormat
+    : record.format;
+  if (!format) throw new Error("Missing attachment format");
+  const blob = await getGeneratedArtifact(accountId, record.id);
+  return { filename: expedienteDownloadFilename(record.contractName || record.filename, format), blob };
+}
+
+function SelectDocument({ name, selected, onChange, disabled }: {
+  name: string;
+  selected: boolean;
+  onChange: () => void;
+  disabled: boolean;
+}) {
+  return <label className={styles.documentCheck}>
+    <input type="checkbox" aria-label={`Seleccionar ${name}`} checked={selected} onChange={onChange} disabled={disabled} />
+  </label>;
+}
 
 export type LoanDocumentRow = {
   client: Client;
@@ -57,8 +81,16 @@ export function ExpedienteDocuments({ accountId, clientId, operationId, action, 
   const section = useRef<HTMLElement>(null);
   const previewTrigger = useRef<HTMLButtonElement | null>(null);
   const pending = useRef(false);
+  const archiveRequest = useRef<AbortController | null>(null);
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [downloadingZip, setDownloadingZip] = useState(false);
+  useEffect(() => () => archiveRequest.current?.abort(), []);
   const current = result?.attempt === attempt ? result : undefined;
   const loaded = current && "items" in current ? current.items : undefined;
+  const loanAvailable = Boolean(loan && !loanApplicationDocumentState(loan.client, loan.operation).blocked);
+  const selectedDocuments = loaded?.filter(record => record.hasArtifact && selectedIds.has(record.id)) ?? [];
+  const loanSelected = loanAvailable && selectedIds.has(loanSelectionId);
+  const selectionCount = selectedDocuments.length + Number(loanSelected);
   const lastPage = Math.max(1, Math.ceil((loaded?.length ?? 0) / pageSize));
   const showLoan = page === 1 && Boolean(loan);
   const items = loaded?.slice((page - 1) * pageSize, page * pageSize) ?? [];
@@ -127,14 +159,7 @@ export function ExpedienteDocuments({ accountId, clientId, operationId, action, 
         setPreview({ url: URL.createObjectURL(pdf), name: expedienteDocumentLabel(record.contractName) });
         return;
       }
-      let extension: "docx" | "pdf" = record.format === "pdf" ? "pdf" : "docx";
-      if (record.format === "email") {
-        const { email } = await getGeneratedDocument(accountId, record.id);
-        if (!email) throw new Error("Missing attachment format");
-        extension = email.attachmentFormat;
-      }
-      const filename = expedienteDownloadFilename(record.contractName || record.filename, extension);
-      const blob = await getGeneratedArtifact(accountId, record.id);
+      const { filename, blob } = await loadDocumentAttachment(accountId, record);
       if (await isActiveAccount(accountId) && section.current) downloadBlob(blob, filename);
     } catch (error) {
       if (section.current) setActionError(clientErrorMessage(error, action === "preview"
@@ -143,6 +168,41 @@ export function ExpedienteDocuments({ accountId, clientId, operationId, action, 
     } finally {
       pending.current = false;
       if (section.current) setBusy(null);
+    }
+  }
+
+  function toggleDocument(id: string) {
+    setSelectedIds(current => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  async function downloadSelected() {
+    if (pending.current || selectionCount === 0) return;
+    pending.current = true;
+    const controller = new AbortController();
+    archiveRequest.current = controller;
+    setDownloadingZip(true);
+    setActionError("");
+    try {
+      const files = selectedDocuments.map(record => () => loadDocumentAttachment(accountId, record));
+      if (loanSelected) {
+        files.unshift(async () => ({
+          filename: loanFilename,
+          blob: await getLoanApplicationDocument(accountId, operationId, "docx"),
+        }));
+      }
+      const blob = await expedienteDocumentArchive(files, controller.signal);
+      if (await isActiveAccount(accountId) && !controller.signal.aborted) downloadBlob(blob, "Documentos del expediente.zip");
+    } catch (error) {
+      if (!controller.signal.aborted) setActionError(clientErrorMessage(error, "No se pudo preparar el ZIP. Intenta descargar la selección de nuevo."));
+    } finally {
+      pending.current = false;
+      archiveRequest.current = null;
+      if (!controller.signal.aborted) setDownloadingZip(false);
     }
   }
 
@@ -157,8 +217,9 @@ export function ExpedienteDocuments({ accountId, clientId, operationId, action, 
       <h2 id="expediente-documents-title">Documentos y contratos</h2>
       <div className={styles.actions}>
         <ExpedienteDocumentRegeneration accountId={accountId} clientId={clientId} operationId={operationId}
-          hasLoan={Boolean(loan)} disabled={loaded?.length === 0 && !loan}
+          hasLoan={Boolean(loan)} disabled={downloadingZip || (loaded?.length === 0 && !loan)}
           onRefreshed={() => {
+            setSelectedIds(new Set());
             setPage(1);
             setAttempt(value => value + 1);
             onRegenerated();
@@ -166,6 +227,16 @@ export function ExpedienteDocuments({ accountId, clientId, operationId, action, 
         {action}
       </div>
     </div>
+    {(loanAvailable || loaded?.some(record => record.hasArtifact)) && <div className={styles.actions}>
+      <span className={styles.muted} role="status">
+        {downloadingZip ? "Preparando ZIP…" : `${selectionCount} ${selectionCount === 1 ? "documento seleccionado" : "documentos seleccionados"}`}
+      </span>
+      <Button type="button" variant="secondary" loading={downloadingZip}
+        disabled={!current || selectionCount === 0 || Boolean(busy) || downloadingZip}
+        onClick={() => void downloadSelected()}>
+        <Download size={16} aria-hidden="true" /> Descargar selección (ZIP)
+      </Button>
+    </div>}
     {loan && <LoanApplicationIncompleteActions client={loan.client} operation={loan.operation}
       onCompleteClient={loan.onCompleteClient} onCompleteApplication={loan.onCompleteApplication} />}
     {hasRows && <ExpedienteDocumentAccordion tour={items.length > 0 ? "expediente-documents-ready" : undefined}
@@ -174,22 +245,30 @@ export function ExpedienteDocuments({ accountId, clientId, operationId, action, 
           count: group.items.length + Number(group.showLoan),
           content: <ul className={styles.documentStageList}>
             {group.showLoan && loan && <li className={styles.documentStageEntry}>
-              <div>
-                <span className={styles.documentName}>Solicitud de préstamo</span>
-                {loanAmount != null && loanAmount > 0 && <span className={styles.documentMeta}>Monto · {applicationAmountLabel(loanAmount)}</span>}
-                <div className={styles.documentStageMeta}>
-                  <span className={styles.documentFormat} data-format={loanFormat}>{formatLabel[loanFormat]}</span>
-                  {loanDate && <time dateTime={loanDate}>{applicationDateLabel(loanDate)}</time>}
+              <div className={styles.documentSelection}>
+                {loanAvailable && <SelectDocument name="Solicitud de préstamo" selected={loanSelected}
+                  disabled={downloadingZip} onChange={() => toggleDocument(loanSelectionId)} />}
+                <div>
+                  <span className={styles.documentName}>Solicitud de préstamo</span>
+                  {loanAmount != null && loanAmount > 0 && <span className={styles.documentMeta}>Monto · {applicationAmountLabel(loanAmount)}</span>}
+                  <div className={styles.documentStageMeta}>
+                    <span className={styles.documentFormat} data-format={loanFormat}>{formatLabel[loanFormat]}</span>
+                    {loanDate && <time dateTime={loanDate}>{applicationDateLabel(loanDate)}</time>}
+                  </div>
                 </div>
               </div>
-              <div><LoanApplicationDownload accountId={accountId} client={loan.client} operation={loan.operation} format={loanFormat} filename={`Solicitud de préstamo.${loanFormat}`} /></div>
+              <div><LoanApplicationDownload accountId={accountId} client={loan.client} operation={loan.operation} format={loanFormat} filename={loanFilename} disabled={downloadingZip} /></div>
             </li>}
             {group.items.map(record => <li key={record.id} className={styles.documentStageEntry}>
-              <div>
-                <span className={styles.documentName}>{expedienteDocumentLabel(record.contractName)}</span>
-                <div className={styles.documentStageMeta}>
-                  <span className={styles.documentFormat} data-format={record.format}>{formatLabel[record.format]}</span>
-                  <time dateTime={record.createdAt}>{dateFormat.format(new Date(record.createdAt))}</time>
+              <div className={styles.documentSelection}>
+                {record.hasArtifact && <SelectDocument name={`${expedienteDocumentLabel(record.contractName)} (${formatLabel[record.format]})`}
+                  selected={selectedIds.has(record.id)} disabled={downloadingZip} onChange={() => toggleDocument(record.id)} />}
+                <div>
+                  <span className={styles.documentName}>{expedienteDocumentLabel(record.contractName)}</span>
+                  <div className={styles.documentStageMeta}>
+                    <span className={styles.documentFormat} data-format={record.format}>{formatLabel[record.format]}</span>
+                    <time dateTime={record.createdAt}>{dateFormat.format(new Date(record.createdAt))}</time>
+                  </div>
                 </div>
               </div>
               <div className={table.rowActions}>
@@ -198,7 +277,7 @@ export function ExpedienteDocuments({ accountId, clientId, operationId, action, 
                     <Button type="button" variant="ghost" className={`${table.rowAction} ${styles.documentAction}`}
                       aria-label={`Vista previa de ${expedienteDocumentLabel(record.contractName)}`} aria-haspopup="dialog"
                       loading={isBusy(record.id, "preview")}
-                      disabled={Boolean(busy) && !isBusy(record.id, "preview")}
+                      disabled={downloadingZip || (Boolean(busy) && !isBusy(record.id, "preview"))}
                       onClick={event => void openDocument(record, "preview", event.currentTarget)}>
                       <Eye size={18} aria-hidden="true" />
                     </Button>
@@ -207,7 +286,7 @@ export function ExpedienteDocuments({ accountId, clientId, operationId, action, 
                     <Button type="button" variant="ghost" className={`${table.rowAction} ${styles.documentAction}`}
                       aria-label={`${record.format === "email" ? "Descargar adjunto de" : "Descargar"} ${expedienteDocumentLabel(record.contractName)}`}
                       loading={isBusy(record.id, "download")}
-                      disabled={Boolean(busy) && !isBusy(record.id, "download")}
+                      disabled={downloadingZip || (Boolean(busy) && !isBusy(record.id, "download"))}
                       onClick={event => void openDocument(record, "download", event.currentTarget)}>
                       <Download size={18} aria-hidden="true" />
                     </Button>
