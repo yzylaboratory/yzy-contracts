@@ -102,6 +102,14 @@ export type AdminUser = {
   status: UserStatus;
   created_at: string;
   manages_billing: boolean;
+  /** Local preregistration before first portal sign-in; absent in API responses during rollout → false. */
+  registered: boolean;
+};
+
+export type CreateAdminUserInput = {
+  email: string;
+  name?: string | null;
+  enabled: boolean;
 };
 
 export type AdminUsersPage = { items: AdminUser[]; page: number; per_page: number; total: number };
@@ -115,6 +123,22 @@ export function getAdminUsers(accountId: string, query: string, status: UserStat
     params.set("per_page", String(pagination.perPage));
   }
   return api<AdminUsersPage>(`/admin/users?${params}`, { expectedAccountId: accountId, signal });
+}
+
+export function createAdminUser(accountId: string, body: CreateAdminUserInput) {
+  return api<AdminUser>("/admin/users", {
+    method: "POST",
+    body,
+    expectedAccountId: accountId,
+  });
+}
+
+export function setRegistrationAccess(accountId: string, email: string, enabled: boolean) {
+  return api<AdminUser>("/admin/user-registrations/access", {
+    method: "PUT",
+    body: { email, enabled },
+    expectedAccountId: accountId,
+  });
 }
 
 export function setUserAccess(accountId: string, userId: string, enabled: boolean) {
@@ -150,6 +174,7 @@ export function adminErrorMessage(error: unknown) {
   if (error instanceof ApiError) {
     if (error.code === "COMPANY_NOT_FOUND" || error.code === "COMPANY_ARCHIVED") return "Una empresa ya no está disponible. Actualiza la lista e intenta de nuevo.";
     if (error.code === "ACCESS_USER_NOT_FOUND") return "La persona todavía no ha iniciado sesión en el portal.";
+    if (error.code === "ACCESS_USER_ALREADY_EXISTS") return "Ya existe una persona con ese correo.";
     if (error.code === "VALIDATION_ERROR") return "Revisa los datos ingresados e intenta de nuevo.";
     if (error.status === 409) return "Los datos cambiaron. Actualiza la lista antes de continuar.";
     if (error.status === 401 || error.status === 403) return "Tu sesión o tus permisos cambiaron. Comprueba tu acceso.";

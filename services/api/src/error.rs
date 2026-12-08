@@ -22,6 +22,8 @@ pub enum ApiError {
     AdminRequired,
     #[error("User not found")]
     AccessUserNotFound,
+    #[error("A user with this email already exists")]
+    AccessUserAlreadyExists,
     #[error("Contract not found")]
     ContractNotFound,
     #[error("Solo el responsable de facturación puede acceder a esta cuenta.")]
@@ -135,6 +137,7 @@ impl ApiError {
             Self::AccessNotAllowed => "ACCESS_NOT_ALLOWED",
             Self::AdminRequired => "ADMIN_REQUIRED",
             Self::AccessUserNotFound => "ACCESS_USER_NOT_FOUND",
+            Self::AccessUserAlreadyExists => "ACCESS_USER_ALREADY_EXISTS",
             Self::ContractNotFound => "CONTRACT_NOT_FOUND",
             Self::InsuranceConflict(_) => "INSURANCE_CONFLICT",
             Self::ClientNotFound => "CLIENT_NOT_FOUND",
@@ -212,6 +215,7 @@ impl ApiError {
             | Self::UploadNotFound
             | Self::RouteNotFound => StatusCode::NOT_FOUND,
             Self::UploadAlreadyUsed
+            | Self::AccessUserAlreadyExists
             | Self::BillingBankRequired
             | Self::BillingBankConflict
             | Self::BillingConflict(_)

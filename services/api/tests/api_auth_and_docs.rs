@@ -283,6 +283,7 @@ async fn openapi_documents_every_endpoint_with_bearer_auth_and_tags() {
         "/api/v1/admin/activity/{user_id}/events",
         "/api/v1/admin/requests",
         "/api/v1/admin/users",
+        "/api/v1/admin/user-registrations/access",
         "/api/v1/admin/companies",
         "/api/v1/companies",
         "/api/v1/companies/{id}",

@@ -226,6 +226,7 @@ pub(super) async fn list(
             WHERE ($1::text IS NULL OR strpos(lower(email), lower($1)) > 0
                    OR strpos(lower(COALESCE(name, '')), lower($1)) > 0)
               AND ($2::uuid IS NULL OR id IS DISTINCT FROM $2)
+              AND NOT registered
          ), paged AS (
             SELECT * FROM matching ORDER BY created_at DESC, email, id
             LIMIT $3 OFFSET $4

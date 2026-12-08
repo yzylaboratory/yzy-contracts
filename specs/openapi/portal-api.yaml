@@ -793,6 +793,40 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
       security:
       - bearer_auth: []
+  /api/v1/admin/user-registrations/access:
+    put:
+      tags:
+      - Administration
+      operationId: set_registration_access
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegistrationAccess'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserItem'
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      security:
+      - bearer_auth: []
   /api/v1/admin/users:
     get:
       tags:
@@ -839,6 +873,44 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
         '422':
           description: Invalid pagination or search query
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      security:
+      - bearer_auth: []
+    post:
+      tags:
+      - Administration
+      operationId: create_user
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAdminUser'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserItem'
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
           content:
             application/json:
               schema:
@@ -6087,6 +6159,21 @@ components:
             - string
             - 'null'
             format: date
+    CreateAdminUser:
+      type: object
+      required:
+      - email
+      - enabled
+      properties:
+        email:
+          type: string
+        enabled:
+          type: boolean
+        name:
+          type:
+          - string
+          - 'null'
+      additionalProperties: false
     CreateContractRequest:
       type: object
       required:
@@ -7907,6 +7994,17 @@ components:
           type: string
           description: Short sentence in Spanish, without the field name.
       additionalProperties: false
+    RegistrationAccess:
+      type: object
+      required:
+      - email
+      - enabled
+      properties:
+        email:
+          type: string
+        enabled:
+          type: boolean
+      additionalProperties: false
     SaveCompany:
       type: object
       required:
@@ -8239,6 +8337,7 @@ components:
       - company_ids
       - created_at
       - manages_billing
+      - registered
       properties:
         company_ids:
           type: array
@@ -8266,6 +8365,9 @@ components:
           oneOf:
           - $ref: '#/components/schemas/Notice'
           - type: 'null'
+        registered:
+          type: boolean
+          description: Pre-registered by an administrator and not yet linked to a sign-in.
         status:
           $ref: '#/components/schemas/UserStatus'
     UserList:

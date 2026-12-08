@@ -77,17 +77,11 @@ pub async fn require_auth(
 
 /// Lists the person for the superadministrator and returns whether access is enabled.
 async fn record_identity(db: &PgPool, user_id: Uuid, email: &str) -> Result<bool, ApiError> {
-    Ok(sqlx::query_scalar(
-        "INSERT INTO access_identities (user_id, email, requested_at)
-         VALUES ($1, $2, now())
-         ON CONFLICT (user_id) DO UPDATE SET email = EXCLUDED.email,
-           requested_at = COALESCE(access_identities.requested_at, EXCLUDED.requested_at)
-         RETURNING enabled_at IS NOT NULL AND NOT suspended",
-    )
-    .bind(user_id)
-    .bind(email)
-    .fetch_one(db)
-    .await?)
+    Ok(sqlx::query_scalar("SELECT enrol_access_identity($1, $2)")
+        .bind(user_id)
+        .bind(email)
+        .fetch_one(db)
+        .await?)
 }
 
 fn bearer_token(headers: &HeaderMap) -> Option<&str> {

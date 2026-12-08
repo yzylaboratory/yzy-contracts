@@ -223,7 +223,7 @@ export function SignIn() {
     <div className={styles.signIn}>
       <div className={styles.heading}>
         <h1>Accede a tu espacio</h1>
-        <p>Inicia sesión en YZY Contracts con la cuenta de superadministrador.</p>
+        <p>Inicia sesión con el correo registrado para tu cuenta.</p>
       </div>
       <div className={`${styles.card} ${styles.options}`} role="group" aria-label="Métodos de acceso">
         <p className={styles.cardTitle}>Acceder con</p>

@@ -4,9 +4,24 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "@/components/arc/button/button";
 import { Input } from "@/components/arc/input/input";
 import { Select } from "@/components/arc/select/select";
+import { LoadingContent } from "@/components/loading/loading-ui";
+import { ApiError } from "@/lib/api";
 import { useToastStack } from "@/components/arc/toast-stack/toast-stack";
-import { adminErrorMessage, getAdminUsers, setUserAccess, setUserBilling, userStatuses, type AdminUser, type AdminUsersPage, type UserStatus } from "./admin-api";
+import {
+  adminErrorMessage,
+  getAdminUsers,
+  setRegistrationAccess,
+  setUserAccess,
+  setUserBilling,
+  userStatuses,
+  type AdminUser,
+  type AdminUsersPage,
+  type UserStatus,
+} from "./admin-api";
 import { AdminPagination } from "./admin-pagination";
+import { UsersAddDialog } from "./users-add-dialog";
+import { UsersAdministrationRow, usersAdministrationRowKey } from "./users-administration-row";
+import { UsersTableSkeleton } from "./users-table-skeleton";
 import styles from "./admin.module.css";
 
 type UsersRequest = { query: string; status: UserStatus | ""; page: number };
@@ -19,13 +34,14 @@ const statusOptions = [
   { value: "active", label: userStatuses.active },
   { value: "suspended", label: userStatuses.suspended },
 ];
-const dateFormat = new Intl.DateTimeFormat("es-DO", { dateStyle: "medium" });
 
 export function UsersAdministration({ accountId }: { accountId: string }) {
   const { toast } = useToastStack();
   const [request, setRequest] = useState<UsersRequest>({ query: "", status: "", page: 1 });
   const [result, setResult] = useState<UsersResult | null>(null);
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const [searchText, setSearchText] = useState("");
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [addOpen, setAddOpen] = useState(false);
   const current = result?.request === request ? result : null;
   const data = current && "data" in current ? current.data : null;
   const items = data?.items;
@@ -45,7 +61,9 @@ export function UsersAdministration({ accountId }: { accountId: string }) {
         }
         setResult({ request, data });
       })
-      .catch((error: unknown) => { if (!controller.signal.aborted) setResult({ request, error: adminErrorMessage(error) }); });
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) setResult({ request, error: adminErrorMessage(error) });
+      });
     return () => controller.abort();
   }, [accountId, request]);
 
@@ -59,21 +77,40 @@ export function UsersAdministration({ accountId }: { accountId: string }) {
     setRequest(current => ({ ...current }));
   }
 
-  async function changeAccess(user: AdminUser & { id: string }, enabled: boolean) {
-    setBusyId(user.id);
+  function onUserCreated(user: AdminUser) {
+    setSearchText(user.email);
+    setRequest({ query: user.email, status: "", page: 1 });
+    toast({
+      type: "success",
+      title: user.status === "active" ? "Usuario agregado con acceso" : "Usuario agregado",
+      description: user.name ?? user.email,
+    });
+  }
+
+  async function changeAccess(user: AdminUser, enabled: boolean) {
+    setBusyKey(usersAdministrationRowKey(user));
     try {
-      await setUserAccess(accountId, user.id, enabled);
+      if (user.id) {
+        await setUserAccess(accountId, user.id, enabled);
+      } else {
+        await setRegistrationAccess(accountId, user.email, enabled);
+      }
       refresh();
       toast({ type: "success", title: enabled ? "Acceso habilitado" : "Acceso deshabilitado", description: user.name ?? user.email });
     } catch (error) {
-      toast({ type: "error", title: "No se pudo cambiar el acceso", description: adminErrorMessage(error) });
+      if (!user.id && error instanceof ApiError && error.code === "ACCESS_USER_NOT_FOUND") {
+        refresh();
+        toast({ type: "error", title: "El registro cambió", description: "Comprueba la fila actualizada e intenta de nuevo." });
+      } else {
+        toast({ type: "error", title: "No se pudo cambiar el acceso", description: adminErrorMessage(error) });
+      }
     } finally {
-      setBusyId(null);
+      setBusyKey(null);
     }
   }
 
   async function changeBilling(user: AdminUser & { id: string }, managesBilling: boolean) {
-    setBusyId(user.id);
+    setBusyKey(user.id);
     try {
       await setUserBilling(accountId, user.id, managesBilling);
       refresh();
@@ -85,24 +122,47 @@ export function UsersAdministration({ accountId }: { accountId: string }) {
     } catch (error) {
       toast({ type: "error", title: "No se pudo cambiar la facturación", description: adminErrorMessage(error) });
     } finally {
-      setBusyId(null);
+      setBusyKey(null);
     }
   }
+
+  const listLoading = !current;
+  const listBusy = busyKey !== null;
 
   return (
     <section className={styles.panel} aria-labelledby="users-title">
       <div className={styles.header}>
         <h2 id="users-title">Acceso de usuarios</h2>
-        <Button type="button" variant="secondary" loading={!current} onClick={refresh}>Actualizar</Button>
+        <div className={styles.actions}>
+          <Button type="button" variant="primary" aria-haspopup="dialog" disabled={listBusy} onClick={() => setAddOpen(true)}>
+            Agregar usuario
+          </Button>
+          <Button type="button" variant="secondary" loading={listLoading} disabled={listBusy} onClick={refresh}>Actualizar</Button>
+        </div>
       </div>
-      <p className={styles.hint}>Las personas aparecen aquí al iniciar sesión. Una persona habilitada trabaja con todas las empresas. Marca quiénes son responsables de facturación.</p>
+      <p className={styles.hint}>
+        Agrega personas por correo y habilita su acceso a todas las empresas activas. También aparecen aquí al iniciar sesión. Marca quiénes son responsables de facturación cuando ya tengan cuenta vinculada.
+      </p>
       <form className={styles.filters} role="search" aria-label="Usuarios" onSubmit={search}>
-        <Input label="Buscar por nombre o correo" name="query" type="search" maxLength={200} autoComplete="off" spellCheck={false} />
+        <Input
+          label="Buscar por nombre o correo"
+          name="query"
+          type="search"
+          maxLength={254}
+          autoComplete="off"
+          spellCheck={false}
+          value={searchText}
+          onChange={event => setSearchText(event.target.value)}
+        />
         <Select label="Estado" value={request.status || "all"} options={statusOptions}
           onValueChange={value => setRequest(current => ({ ...current, status: value === "all" ? "" : value as UserStatus, page: 1 }))} />
         <Button type="submit" variant="secondary">Buscar</Button>
       </form>
-      {!current && <p className={styles.hint} role="status">Cargando usuarios…</p>}
+      {listLoading && (
+        <LoadingContent label="Cargando usuarios…">
+          <UsersTableSkeleton />
+        </LoadingContent>
+      )}
       {current && "error" in current && (
         <div className={styles.retry}>
           <p className={styles.error} role="alert">{current.error}</p>
@@ -122,55 +182,33 @@ export function UsersAdministration({ accountId }: { accountId: string }) {
               </tr>
             </thead>
             <tbody>
-              {items.map(user => {
-                const { id } = user;
-                const enabled = user.status === "active";
-                const billingBusy = busyId === id;
-                return (
-                  <tr key={id ?? user.email}>
-                    <th scope="row">
-                      <strong>{user.name ?? user.email}</strong>
-                      {user.name && <span className={styles.delivery}>{user.email}</span>}
-                    </th>
-                    <td><span className={styles.status}>{userStatuses[user.status]}</span></td>
-                    <td>{dateFormat.format(new Date(user.created_at))}</td>
-                    <td>
-                      {id ? (
-                        <label className={styles.checkbox}>
-                          <input
-                            type="checkbox"
-                            checked={user.manages_billing}
-                            disabled={busyId !== null || !enabled}
-                            aria-label={`Responsable de facturación: ${user.name ?? user.email}`}
-                            onChange={event => void changeBilling({ ...user, id }, event.target.checked)}
-                          />
-                          Responsable
-                        </label>
-                      ) : <span className={styles.hint}>Sin cuenta</span>}
-                    </td>
-                    <td>
-                      {id ? (
-                        <Button type="button" size="sm" variant={enabled ? "secondary" : "primary"}
-                          loading={billingBusy} disabled={busyId !== null && busyId !== id}
-                          aria-label={`${enabled ? "Deshabilitar" : "Habilitar"} acceso de ${user.name ?? user.email}`}
-                          onClick={() => changeAccess({ ...user, id }, !enabled)}>
-                          {enabled ? "Deshabilitar" : "Habilitar"}
-                        </Button>
-                      ) : <span className={styles.hint}>Sin cuenta</span>}
-                    </td>
-                  </tr>
-                );
-              })}
+              {items.map(user => (
+                <UsersAdministrationRow
+                  key={usersAdministrationRowKey(user)}
+                  user={user}
+                  listBusy={listBusy}
+                  rowBusy={busyKey === usersAdministrationRowKey(user)}
+                  onToggleAccess={(row, enabled) => void changeAccess(row, enabled)}
+                  onToggleBilling={(row, billing) => void changeBilling(row, billing)}
+                />
+              ))}
             </tbody>
           </table>
         </div>
       ) : (
-        <p className={styles.hint} role="status">{request.query || request.status ? "No se encontraron usuarios." : "Nadie ha iniciado sesión todavía."}</p>
+        <p className={styles.hint} role="status">{request.query || request.status ? "No se encontraron usuarios." : "No hay usuarios registrados todavía."}</p>
       ))}
       {lastData && (
         <AdminPagination page={data?.page ?? lastData.page} perPage={lastData.per_page} total={lastData.total}
           onPage={page => setRequest(current => ({ ...current, page }))} label="Paginación de usuarios" disabled={!current} />
       )}
+      {addOpen ? (
+        <UsersAddDialog
+          accountId={accountId}
+          onClose={() => setAddOpen(false)}
+          onCreated={onUserCreated}
+        />
+      ) : null}
     </section>
   );
 }

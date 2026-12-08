@@ -1,11 +1,11 @@
 use axum::{Json, extract::State, middleware};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use sqlx::types::Json as DbJson;
+use sqlx::{PgConnection, types::Json as DbJson};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::{router::OpenApiRouter, routes};
 use uuid::Uuid;
-use validator::Validate;
+use validator::{Validate, ValidateEmail};
 
 use crate::{
     app_state::AppState,
@@ -21,6 +21,8 @@ pub(super) fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(dashboard::summary))
         .routes(routes!(requests))
         .routes(routes!(users))
+        .routes(routes!(create_user))
+        .routes(routes!(set_registration_access))
         .routes(routes!(set_user_access))
         .routes(routes!(set_user_billing))
         .routes(routes!(activity::list))
@@ -54,7 +56,7 @@ impl UserStatus {
 #[serde(deny_unknown_fields)]
 #[into_params(parameter_in = Query)]
 struct UserQuery {
-    #[validate(length(max = 200))]
+    #[validate(length(max = 254))]
     query: Option<String>,
     status: Option<UserStatus>,
     #[validate(range(min = 1))]
@@ -88,6 +90,8 @@ struct UserItem {
     created_at: DateTime<Utc>,
     /// Whether this person manages at least one billing account.
     manages_billing: bool,
+    /// Pre-registered by an administrator and not yet linked to a sign-in.
+    registered: bool,
     notice: Option<Notice>,
 }
 
@@ -100,6 +104,7 @@ struct UserRow {
     company_ids: Vec<Uuid>,
     created_at: DateTime<Utc>,
     manages_billing: bool,
+    registered: bool,
     attempts: Option<i32>,
     sent: bool,
 }
@@ -121,6 +126,7 @@ impl UserRow {
             company_ids: self.company_ids,
             created_at: self.created_at,
             manages_billing: self.manages_billing,
+            registered: self.registered,
             notice: self
                 .attempts
                 .map(|attempts| notice_for(attempts, self.sent)),
@@ -138,7 +144,7 @@ pub(super) const USER_SOURCE: &str = "
           SELECT 1 FROM billing_account_managers bam
           WHERE bam.user_id = i.user_id
         ) AS manages_billing,
-        m.attempts, (m.sent_at IS NOT NULL) AS sent
+        m.attempts, (m.sent_at IS NOT NULL) AS sent, false AS registered
       FROM access_identities i
       JOIN profiles p ON p.user_id = i.user_id
       CROSS JOIN LATERAL (
@@ -149,16 +155,46 @@ pub(super) const USER_SOURCE: &str = "
       LEFT JOIN access_mail m ON m.kind = 'request' AND m.reference = i.user_id::text
       UNION ALL
       SELECT NULL, v.name, v.email, 'invited', v.company_ids, v.created_at, false,
-        m.attempts, (m.sent_at IS NOT NULL)
+        m.attempts, (m.sent_at IS NOT NULL), false AS registered
       FROM access_invitations v
       LEFT JOIN access_mail m ON m.kind = 'invitation' AND m.reference = v.email
       WHERE v.accepted_by IS NULL
+      UNION ALL
+      SELECT NULL, NULLIF(btrim(r.name), ''), r.email,
+        CASE WHEN r.enabled THEN 'active' ELSE 'pending' END,
+        ARRAY[]::uuid[], r.created_at, false, NULL::integer, false, true AS registered
+      FROM access_registrations r
+      WHERE NOT EXISTS (SELECT 1 FROM access_identities i WHERE i.email = r.email)
+        AND NOT EXISTS (
+          SELECT 1 FROM access_invitations v
+          WHERE v.email = r.email AND v.accepted_by IS NULL
+        )
     )";
 
 const USER_ROWS: &str = "
-    SELECT id, name, email, status, company_ids, created_at, manages_billing, attempts, sent
+    SELECT id, name, email, status, company_ids, created_at, manages_billing, registered, attempts, sent
     FROM people
 ";
+
+fn normalize_email(email: &str) -> Result<String, ApiError> {
+    let email = email.trim().to_lowercase();
+    if email.len() > 254 || !email.validate_email() {
+        return Err(ApiError::Validation(
+            "El correo electrónico no es válido.".to_owned(),
+        ));
+    }
+    Ok(email)
+}
+
+async fn user_by_email(db: &mut PgConnection, email: &str) -> Result<UserItem, ApiError> {
+    let sql = format!("{USER_SOURCE}{USER_ROWS} WHERE email = $1");
+    let row: UserRow = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        .bind(email)
+        .fetch_optional(db)
+        .await?
+        .ok_or(ApiError::AccessUserNotFound)?;
+    row.wire()
+}
 
 #[derive(sqlx::FromRow)]
 struct UserPageRow {
@@ -166,7 +202,11 @@ struct UserPageRow {
     items: DbJson<Vec<UserRow>>,
 }
 
-async fn list_users(state: &AppState, query: UserQuery) -> Result<UserPage, ApiError> {
+async fn list_users(
+    state: &AppState,
+    query: UserQuery,
+    include_registrations: bool,
+) -> Result<UserPage, ApiError> {
     let page = query.page.unwrap_or(1);
     let per_page = query.per_page.unwrap_or(250);
     let offset = (page - 1).saturating_mul(per_page);
@@ -177,6 +217,7 @@ async fn list_users(state: &AppState, query: UserQuery) -> Result<UserPage, ApiE
                OR strpos(lower(COALESCE(name, '')), lower($1)) > 0)
           AND ($2::text IS NULL OR status = $2)
           AND ($3::uuid IS NULL OR id IS DISTINCT FROM $3)
+          AND ($6 OR NOT registered)
         ), paged AS (
             SELECT * FROM matching ORDER BY created_at DESC, email, id LIMIT $4 OFFSET $5
         )
@@ -196,6 +237,7 @@ async fn list_users(state: &AppState, query: UserQuery) -> Result<UserPage, ApiE
         .bind(state.config.superadmin_id)
         .bind(per_page)
         .bind(offset)
+        .bind(include_registrations)
         .fetch_one(&state.db)
         .await?;
     Ok(UserPage {
@@ -224,6 +266,7 @@ async fn requests(State(state): State<AppState>) -> Result<Json<UserList>, ApiEr
             page: None,
             per_page: None,
         },
+        false,
     )
     .await?;
     Ok(Json(UserList {
@@ -243,7 +286,121 @@ async fn users(
     State(state): State<AppState>,
     ApiQuery(query): ApiQuery<UserQuery>,
 ) -> Result<Json<UserPage>, ApiError> {
-    Ok(Json(list_users(&state, query).await?))
+    Ok(Json(list_users(&state, query, true).await?))
+}
+
+#[derive(Deserialize, Validate, ToSchema)]
+#[serde(deny_unknown_fields)]
+struct CreateAdminUser {
+    #[validate(length(min = 1, max = 254))]
+    email: String,
+    #[validate(length(max = 200))]
+    name: Option<String>,
+    enabled: bool,
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/admin/users", tag = "Administration", security(("bearer_auth" = [])),
+    request_body = CreateAdminUser,
+    responses(
+        (status = 201, body = UserItem),
+        (status = 403, body = ErrorEnvelope),
+        (status = 404, body = ErrorEnvelope),
+        (status = 409, body = ErrorEnvelope),
+        (status = 422, body = ErrorEnvelope),
+    )
+)]
+async fn create_user(
+    State(state): State<AppState>,
+    ApiJson(body): ApiJson<CreateAdminUser>,
+) -> Result<(axum::http::StatusCode, Json<UserItem>), ApiError> {
+    let email = normalize_email(&body.email)?;
+    if state
+        .config
+        .superadmin_email
+        .as_deref()
+        .is_some_and(|configured| email.eq_ignore_ascii_case(configured))
+    {
+        return Err(ApiError::Validation(
+            "No se puede pre-registrar al superadministrador.".to_owned(),
+        ));
+    }
+    let name = body
+        .name
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned);
+    let mut tx = state.db.begin().await?;
+    sqlx::query("SELECT access_identity_lock($1)")
+        .bind(&email)
+        .execute(&mut *tx)
+        .await?;
+    let exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+            SELECT 1 FROM access_identities WHERE email = $1
+         ) OR EXISTS (
+            SELECT 1 FROM access_registrations WHERE email = $1
+         ) OR EXISTS (
+            SELECT 1 FROM access_invitations WHERE email = $1 AND accepted_by IS NULL
+         )",
+    )
+    .bind(&email)
+    .fetch_one(&mut *tx)
+    .await?;
+    if exists {
+        return Err(ApiError::AccessUserAlreadyExists);
+    }
+    sqlx::query("INSERT INTO access_registrations (email, name, enabled) VALUES ($1, $2, $3)")
+        .bind(&email)
+        .bind(&name)
+        .bind(body.enabled)
+        .execute(&mut *tx)
+        .await?;
+    let item = user_by_email(&mut tx, &email).await?;
+    tx.commit().await?;
+    Ok((axum::http::StatusCode::CREATED, Json(item)))
+}
+
+#[derive(Deserialize, Validate, ToSchema)]
+#[serde(deny_unknown_fields)]
+struct RegistrationAccess {
+    #[validate(length(min = 1, max = 254))]
+    email: String,
+    enabled: bool,
+}
+
+#[utoipa::path(
+    put, path = "/api/v1/admin/user-registrations/access", tag = "Administration",
+    security(("bearer_auth" = [])), request_body = RegistrationAccess,
+    responses(
+        (status = 200, body = UserItem),
+        (status = 403, body = ErrorEnvelope),
+        (status = 404, body = ErrorEnvelope),
+        (status = 422, body = ErrorEnvelope),
+    )
+)]
+async fn set_registration_access(
+    State(state): State<AppState>,
+    ApiJson(body): ApiJson<RegistrationAccess>,
+) -> Result<Json<UserItem>, ApiError> {
+    let email = normalize_email(&body.email)?;
+    let mut tx = state.db.begin().await?;
+    sqlx::query("SELECT access_identity_lock($1)")
+        .bind(&email)
+        .execute(&mut *tx)
+        .await?;
+    let updated = sqlx::query("UPDATE access_registrations SET enabled = $2 WHERE email = $1")
+        .bind(&email)
+        .bind(body.enabled)
+        .execute(&mut *tx)
+        .await?;
+    if updated.rows_affected() == 0 {
+        return Err(ApiError::AccessUserNotFound);
+    }
+    let item = user_by_email(&mut tx, &email).await?;
+    tx.commit().await?;
+    Ok(Json(item))
 }
 
 #[derive(Deserialize, Validate, ToSchema)]

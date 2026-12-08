@@ -343,6 +343,232 @@ async fn invitation_and_company_assignment_endpoints_are_unavailable() {
 }
 
 #[tokio::test]
+async fn superadministrator_preregisters_enables_and_claims_users_by_email() {
+    let app = TestApp::start().await;
+    let administrator = app.superadmin().await;
+    let users = "/api/v1/admin/users";
+    let registration_access = "/api/v1/admin/user-registrations/access";
+    let email = "nueva.persona@ejemplo.test";
+
+    let (status, created) = app
+        .post(
+            administrator,
+            users,
+            json!({"email": "  Nueva.Persona@ejemplo.test  ", "name": "Nueva", "enabled": false}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    assert_eq!(created["email"], email);
+    assert!(created["id"].is_null());
+    assert_eq!(created["registered"], true);
+    assert_eq!(created["status"], "pending");
+
+    let (status, listed) = app
+        .get(
+            administrator,
+            &format!("{users}?query={email}&status=pending"),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    assert_eq!(listed["items"].as_array().unwrap(), &[created]);
+    let (_, requests) = app.get(administrator, REQUESTS).await;
+    assert!(requests["items"].as_array().unwrap().is_empty());
+
+    let (status, duplicate) = app
+        .post(
+            administrator,
+            users,
+            json!({"email": email, "enabled": true}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{duplicate}");
+    assert_eq!(error_code(&duplicate), "ACCESS_USER_ALREADY_EXISTS");
+
+    let (status, enabled) = app
+        .put(
+            administrator,
+            registration_access,
+            json!({"email": email, "enabled": true}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{enabled}");
+    assert_eq!(enabled["status"], "active");
+
+    let (status, disabled) = app
+        .put(
+            administrator,
+            registration_access,
+            json!({"email": email, "enabled": false}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{disabled}");
+    assert_eq!(disabled["status"], "pending");
+    assert_eq!(
+        app.put(
+            administrator,
+            registration_access,
+            json!({"email": email, "enabled": true})
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+
+    let newcomer_id = Uuid::new_v4();
+    app.auth_user(newcomer_id, email).await;
+    let mut newcomer_token = TokenSpec::valid(newcomer_id);
+    newcomer_token.email = email.to_owned();
+    let (status, identity) = app
+        .request(Method::GET, ME, Some(&newcomer_token.sign()), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{identity}");
+    assert_eq!(identity["access"], "active");
+    assert_eq!(identity["id"], newcomer_id.to_string());
+
+    let (status, result) = app
+        .put(
+            administrator,
+            registration_access,
+            json!({"email": email, "enabled": false}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{result}");
+    assert_eq!(error_code(&result), "ACCESS_USER_NOT_FOUND");
+
+    let billing_manager: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM yzy_contracts.billing_account_managers WHERE user_id = $1",
+    )
+    .bind(newcomer_id)
+    .fetch_one(&app.admin)
+    .await
+    .unwrap();
+    assert_eq!(billing_manager, 0);
+    let access_path = format!("{users}/{newcomer_id}/access");
+    assert_eq!(
+        app.put(administrator, &access_path, json!({"enabled": false}))
+            .await
+            .0,
+        StatusCode::OK
+    );
+    let (_, after_suspend) = app
+        .request(Method::GET, ME, Some(&newcomer_token.sign()), None)
+        .await;
+    assert_eq!(after_suspend["access"], "pending");
+}
+
+#[tokio::test]
+async fn preregistered_superadministrator_and_existing_identities_are_rejected() {
+    let app = TestApp::start().await;
+    let administrator = app.superadmin().await;
+    let person = app.pending_user().await;
+    assert_eq!(app.get(person, ME).await.0, StatusCode::OK);
+    let users = "/api/v1/admin/users";
+
+    let (status, result) = app
+        .post(
+            administrator,
+            users,
+            json!({"email": "admin@ejemplo.test", "enabled": true}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{result}");
+
+    let (status, result) = app
+        .post(
+            administrator,
+            users,
+            json!({"email": common::test_email(person.id), "enabled": true}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{result}");
+    assert_eq!(error_code(&result), "ACCESS_USER_ALREADY_EXISTS");
+}
+
+#[tokio::test]
+async fn enabled_preregistration_requires_matching_confirmed_email() {
+    let app = TestApp::start().await;
+    let administrator = app.superadmin().await;
+    let users = "/api/v1/admin/users";
+    let email = "verificado@ejemplo.test";
+    let newcomer_id = Uuid::new_v4();
+    app.auth_user(newcomer_id, email).await;
+
+    let (status, _) = app
+        .post(
+            administrator,
+            users,
+            json!({"email": email, "name": "Verificado", "enabled": true}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    sqlx::query("UPDATE auth.users SET email_confirmed_at = NULL WHERE id = $1")
+        .bind(newcomer_id)
+        .execute(&app.admin)
+        .await
+        .unwrap();
+    let mut token = TokenSpec::valid(newcomer_id);
+    token.email = email.to_owned();
+    let (status, unconfirmed) = app
+        .request(Method::GET, ME, Some(&token.sign()), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{unconfirmed}");
+    assert_eq!(unconfirmed["access"], "pending");
+    sqlx::query("UPDATE auth.users SET email_confirmed_at = now() WHERE id = $1")
+        .bind(newcomer_id)
+        .execute(&app.admin)
+        .await
+        .unwrap();
+    token.email = "otro@ejemplo.test".to_owned();
+    let (status, identity) = app
+        .request(Method::GET, ME, Some(&token.sign()), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{identity}");
+    assert_eq!(identity["access"], "pending");
+
+    let remaining: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM yzy_contracts.access_registrations WHERE email = $1",
+    )
+    .bind(email)
+    .fetch_one(&app.admin)
+    .await
+    .unwrap();
+    assert_eq!(remaining, 1);
+}
+
+#[tokio::test]
+async fn only_the_superadministrator_can_register_users_or_toggle_registrations() {
+    let app = TestApp::start().await;
+    let administrator = app.superadmin().await;
+    let member = app.pending_user().await;
+    assert_eq!(app.get(member, ME).await.0, StatusCode::OK);
+    let member_access = format!("/api/v1/admin/users/{}/access", member.id);
+    assert_eq!(
+        app.put(administrator, &member_access, json!({"enabled": true}))
+            .await
+            .0,
+        StatusCode::OK
+    );
+
+    let body = json!({"email": "miembro@ejemplo.test", "enabled": true});
+    for (method, path) in [
+        (Method::POST, "/api/v1/admin/users"),
+        (Method::PUT, "/api/v1/admin/user-registrations/access"),
+    ] {
+        let (status, response) = app
+            .request(
+                method,
+                path,
+                Some(&token_for(member.id)),
+                Some(body.clone()),
+            )
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{response}");
+        assert_eq!(error_code(&response), "ADMIN_REQUIRED");
+    }
+}
+
+#[tokio::test]
 async fn shared_contracts_validate_companies_and_remain_available_to_the_superadministrator() {
     let app = TestApp::start().await;
     let administrator = app.superadmin().await;
