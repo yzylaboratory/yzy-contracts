@@ -43,7 +43,6 @@ export const companyClauseDefaults: Record<string, string> = {
   empresa_testigo_usuario: "CINDY C. DOMINGUEZ CALZADO",
   empresa_testigo_usuario_nacionalidad: "dominicana",
   empresa_testigo_usuario_estado_civil: "soltera/casada",
-  empresa_testigo_usuario_cedula: "402-3415245-8",
   empresa_notario_nombre: "LICENCIADO FELIX DEL ORBE BERROA",
   empresa_notario_matricula: "2895",
   empresa_notario_cedula: "001-0309071-8",
@@ -137,8 +136,6 @@ const witnessFields = {
   testigo_usuario_cedula: {
     label: "Cédula del segundo testigo",
     identity: true,
-    description: "En los modelos: 402-3415245-8.",
-    placeholder: companyClauseDefaults.empresa_testigo_usuario_cedula,
   },
 } satisfies Record<string, Omit<CompanyField, "key">>;
 

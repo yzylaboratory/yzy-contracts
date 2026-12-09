@@ -1075,7 +1075,7 @@ test("pagaré signature date bolds the day, month, and year segments", () => {
   assert.equal(pagareDateRuns("fecha_contrato", "16 de noviembre de 2026", true), undefined);
 });
 
-test("second witness comes from company configuration and defaults to CINDY C. DOMINGUEZ CALZADO", () => {
+test("the second witness ID must come from the company profile", () => {
   assert.equal(companyClauseDefaults.empresa_testigo_usuario, "CINDY C. DOMINGUEZ CALZADO");
   const templateFields = [
     { key: "testigo_usuario", label: "Nombre del segundo testigo", kind: "text", required: true },
@@ -1089,16 +1089,17 @@ test("second witness comes from company configuration and defaults to CINDY C. D
   assert.equal(fromDefault.testigo_usuario, "CINDY C. DOMINGUEZ CALZADO");
   assert.equal(fromDefault.testigo_usuario_nacionalidad, "dominicana");
   assert.equal(fromDefault.testigo_usuario_estado_civil, "soltera/casada");
-  assert.equal(fromDefault.testigo_usuario_cedula, "402-3415245-8");
+  assert.equal(fromDefault.testigo_usuario_cedula, "");
   assert.equal(fromDefault.nombre_del_notario, companyClauseDefaults.empresa_notario_nombre);
 
   const fromCompany = resolveCompanyAndDerivedValues(
     templateFields,
-    { values: { empresa_testigo_usuario: "Testigo Configurado" } },
+    { values: { empresa_testigo_usuario: "Testigo Configurado", empresa_testigo_usuario_cedula: "000-0000003-0" } },
     {},
     () => false,
   );
   assert.equal(fromCompany.testigo_usuario, "Testigo Configurado");
+  assert.equal(fromCompany.testigo_usuario_cedula, "000-0000003-0");
 
   const withoutCompany = resolveCompanyAndDerivedValues(templateFields, undefined, {}, () => false);
   assert.equal(withoutCompany.testigo_usuario, "");
@@ -1407,6 +1408,22 @@ function parseWordXml(xml) {
     getElementsByTagNameNS: (targetNs, name) => stack[0].getElementsByTagNameNS(targetNs, name),
   };
 }
+
+test("the insured conditional sale keeps the unqualified heading inside the Word document", async () => {
+  const { formatActoSeguro } = await import("../app/contratos/word-acto-seguro.ts");
+  const ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+  const doc = parseWordXml(`<w:document xmlns:w="${ns}"><w:body>
+    <w:p><w:r><w:t>CONTRATO DE VENTA CONDICIONAL DE MUEBLES</w:t></w:r></w:p>
+    <w:p><w:r><w:t>La prima del seguro forma parte del acuerdo.</w:t></w:r></w:p>
+  </w:body></w:document>`);
+
+  formatActoSeguro(doc);
+
+  const [heading, clause] = doc.getElementsByTagNameNS(ns, "p");
+  assert.equal(heading.textContent, "CONTRATO DE VENTA CONDICIONAL DE MUEBLES");
+  assert.equal(clause.textContent, "La prima del seguro forma parte del acuerdo.");
+  assert.equal(getDocumentType("acto_seguro").label, "CONTRATO DE VENTA CONDICIONAL DE MUEBLES (SEGURO)");
+});
 
 test("entrega voluntaria keeps both witnesses' full names in the body, abbreviates both footer signatures, and keeps the manual date", async () => {
   const { companyReferenceRanges } = await import("../app/contratos/company-reference-ranges.ts");

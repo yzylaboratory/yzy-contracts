@@ -663,7 +663,7 @@ pub(crate) fn format_entrega_vehiculo(dom: &mut Dom, ns: &str) {
     }
 }
 
-/// `formatActoSeguro`: the insured title, the opening line and the buyer's details.
+/// `formatActoSeguro`: the opening line and the buyer's details.
 pub(crate) fn format_acto_seguro(dom: &mut Dom, ns: &str) {
     let root = dom.root();
     let Some(body) = first_named(dom, root, ns, "body") else {
@@ -676,21 +676,6 @@ pub(crate) fn format_acto_seguro(dom: &mut Dom, ns: &str) {
         .collect();
     let plain = |dom: &Dom, paragraph: Id| text_of(dom, paragraph, ns);
 
-    if let Some(heading) = paragraphs
-        .iter()
-        .copied()
-        .find(|paragraph| plain(dom, *paragraph).trim() == CONDITIONAL_SALE_TITLE)
-    {
-        let last = dom
-            .descendants_named(heading, ns, "t")
-            .into_iter()
-            .rev()
-            .find(|node| !dom.text_content(*node).trim().is_empty());
-        if let Some(last) = last {
-            let value = format!("{} (SEGURO)", dom.text_content(last).trim_end());
-            dom.set_text_content(last, &value);
-        }
-    }
     let opening = paragraphs.iter().copied().find(|paragraph| {
         plain(dom, *paragraph)
             .trim_start()
