@@ -7249,6 +7249,9 @@ components:
           description: |-
             Operator inputs for this document type. The available-documents response declares the allowed keys.
             Text values are limited to 1000 characters after trimming.
+            For autorizacion_desembolso, cheque_entrega_tipo is dealer or persona.
+            Dealer deliveries require cheque_entrega_representante and cheque_entrega_representante_cedula.
+            An omitted cheque_beneficiario uses the client's name.
           additionalProperties:
             type: string
           propertyNames:

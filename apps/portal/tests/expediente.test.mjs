@@ -850,21 +850,20 @@ test("data authorization and GPS uppercase name, address and vehicle like the no
   }
 });
 
-test("disbursement authorization uses the final principal, uppercase identity and vehicle, and a numeric signing date", () => {
-  const resolved = resolveExpedienteFields("autorizacion_desembolso", client, operation, {});
+test("the replacement letter preserves the case's uppercased client and vehicle values", () => {
+  const holder = { ...client, profile: { treatment: "La Sra.", nationality: "Dominicana", position: "Comerciante" } };
+  const resolved = resolveExpedienteFields("autorizacion_desembolso", holder, operation, {});
   assert.deepEqual(resolved.issues, []);
-  assert.equal(resolved.values.monto_desembolso, "CINCUENTA MIL PESOS CON 00/100 CENTAVOS DOMINICANOS (RD$50,000.00)");
-  assert.equal(resolved.values.cliente_nombre_firma, "CLIENTE SINTÉTICO");
-  assert.equal(resolved.values.cliente_direccion_transito, "CALLE DE PRUEBA Y DE TRÁNSITO POR LA CAPITAL DE LA REPÚBLICA DOMINICANA");
+  assert.equal(resolved.values.cliente_nombre, "CLIENTE SINTÉTICO");
+  assert.equal(resolved.values.cliente_tratamiento, "La Sra.");
   assert.equal(resolved.values.vehiculo_garantia, "MARCA MARCA DEMO, MATRÍCULA MAT-DEMO");
-  assert.equal(isExpedienteField("distribucion_desembolso", "autorizacion_desembolso"), false);
 
-  const archive = unzipSync(readFileSync(new URL("../../contracts-demo/preparadas/autorizacion_desembolso.docx", root)));
+  const archive = unzipSync(readFileSync(new URL("../../services/api/assets/carta-autorizacion-designacion.docx", root)));
   const keys = Array.from(new TextDecoder().decode(archive["word/document.xml"]).matchAll(/\{\{([a-z0-9_]+)\}\}/g), match => match[1]);
   assert.ok(hasDocumentTemplateFields("autorizacion_desembolso", keys));
-  assert.equal(matchDocumentTemplate("autorizacion_desembolso", "Autorización de desembolso", keys), "matching");
-  const { fields } = buildContractTemplateFields("", keys.map(key => ({ key })), "autorizacion_desembolso");
-  assert.equal(fields.find(field => field.key === "fecha_firma")?.dateStyle, "numeric");
+  assert.equal(matchDocumentTemplate("autorizacion_desembolso", "Carta de autorización y designación", keys), "matching");
+  assert.equal(keys.filter(key => key === "cliente_nombre").length, 2);
+  assert.ok(!keys.includes("distribucion_desembolso"));
 });
 
 test("account designation reuses the disbursement data with a numeric contract date and a notarial signing date", () => {
@@ -1175,7 +1174,7 @@ test("reviewed guarantees keep the recorded use and distinguish registration fro
   assert.equal(referenceWordValue("venta_condicional", "vehiculo_tipo", 0, "automóvil privado", "automóvil privado"), "AUTOMÓVIL");
 });
 
-test("the initial batch requests one manual distribution only for selected disbursement templates", async t => {
+test("the initial batch requests cheque details only when the authorization letter has its saved data", async t => {
   const { generateInitialExpedienteDocuments } = await import("../app/contratos/batch-document-generation.ts");
   const types = ["autorizacion_desembolso", "designacion_cuenta"];
   const accountId = "synthetic-admin";
@@ -1184,28 +1183,32 @@ test("the initial batch requests one manual distribution only for selected disbu
     id: type, name: type, original_file_name: type + ".docx", template_id: type, company_id: companyId,
   }));
   let listed = templates;
+  let companies = [];
   t.mock.method(supabase.auth, "getSession", async () => ({
     data: { session: { user: { id: accountId }, access_token: "synthetic-token" } },
   }));
   t.mock.method(globalThis, "fetch", async (url, init) => {
     const path = new URL(url).pathname;
     assert.equal(init.method, "GET");
-    if (path.endsWith("/companies")) return Response.json({ items: [] });
+    if (path.endsWith("/companies")) return Response.json({ items: companies });
     if (path.endsWith("/contracts")) return Response.json({ items: listed, page: 1, per_page: 100, total: listed.length });
     const definition = getDocumentType(path.split("/").at(-1));
     assert.ok(definition);
     return Response.json({ native_variables: definition.requiredFields.map(key => ({ key, occurrences: 1 })) });
   });
   let requests = 0;
+  let chequeRequests = 0;
+  const cancellation = new DOMException("Cancelado", "AbortError");
   const input = {
-    accountId, client, operation: { ...operation, company_id: companyId }, preferredFormat: "docx",
+    accountId, client, operation: { ...operation, company_id: companyId, application: { requested_amount_minor: 1_500_000 } }, preferredFormat: "docx",
     requestDisbursementDistribution: async () => { requests++; return "Cuenta de prueba"; },
+    requestDisbursementCheque: async () => { chequeRequests++; throw cancellation; },
   };
   const result = await generateInitialExpedienteDocuments(input);
   assert.equal(requests, 1);
   assert.equal(result.failed.length, 2); // Ambos llegan a la validación de la empresa sintética ausente.
   assert.ok(result.failed.every(item => item.message.includes("empresa")));
-  const cancellation = new DOMException("Cancelado", "AbortError");
+  assert.equal(chequeRequests, 0);
   await assert.rejects(generateInitialExpedienteDocuments({
     ...input, requestDisbursementDistribution: async () => { throw cancellation; },
   }), error => error === cancellation);
@@ -1213,6 +1216,13 @@ test("the initial batch requests one manual distribution only for selected disbu
   listed = [];
   await generateInitialExpedienteDocuments(input);
   assert.equal(requests, 1);
+  companies = [{ id: companyId, name: "Compañía de prueba", values: {
+    empresa_rnc: "000000000", empresa_direccion: "Domicilio sintético",
+  } }];
+  listed = templates;
+  await assert.rejects(generateInitialExpedienteDocuments(input), error => error === cancellation);
+  assert.equal(requests, 2);
+  assert.equal(chequeRequests, 1);
 });
 
 test("regeneration keeps the original template and returns every pending format after a billing stop", async t => {
@@ -1255,6 +1265,7 @@ test("regeneration keeps the original template and returns every pending format 
     accountId, client, operation: { ...operation, company_id: companyId },
     preferredFormat: "docx", regenerationDocuments: documents,
     requestDisbursementDistribution: async () => assert.fail("No hay documentos de desembolso."),
+    requestDisbursementCheque: async () => assert.fail("No hay carta de autorización."),
   });
   assert.ok(result.stoppedEarly);
   assert.deepEqual(accessChecks, ["/api/v1/contracts/original-gps/generation-access"]);
@@ -1666,4 +1677,51 @@ test("expediente document groups cover every selectable document in lending orde
   assert.deepEqual(expedienteDocumentGroups.map(group => group.types.length), [3, 4, 4, 3, 2, 3]);
   assert.equal(expedienteDocumentPosition("venta_condicional_seguro"), expedienteDocumentPosition("acto_seguro"));
   assert.equal(expedienteDocumentPosition(undefined), types.length);
+});
+
+test("the authorization letter calculates its distribution from saved amounts and describes a dealer", async () => {
+  const { resolveDisbursementAuthorization } = await import("../app/contratos/disbursement-authorization.ts");
+  const authOperation = {
+    contract_date: "2026-06-23", signature_date: "2026-06-25",
+    application: { requested_amount_minor: 75_000_000 },
+    financing: { final_principal: { amount_minor: 96_250_000 } },
+  };
+  const result = resolveDisbursementAuthorization(authOperation, "Ana Pérez", {}, {
+    cheque_entrega_tipo: "dealer",
+    cheque_entrega_nombre: "Vehículos de prueba SRL",
+    cheque_entrega_identificacion: "123456789",
+    cheque_entrega_representante: "Pedro López",
+    cheque_entrega_representante_cedula: "00000000001",
+  });
+  assert.deepEqual(result.issues, []);
+  assert.equal(result.values.fecha_financiamiento, "2026-06-23");
+  assert.equal(result.values.cheque_beneficiario, "ANA PÉREZ");
+  assert.equal(result.values.cheque_entrega, "VEHÍCULOS DE PRUEBA SRL, RNC: 123-45678-9, representado por PEDRO LÓPEZ, cédula No. 000-0000000-1");
+  assert.match(result.values.capital_desembolso, /^NOVECIENTOS SESENTA Y DOS MIL QUINIENTOS .+\(RD\$962,500\.00\)$/);
+  assert.match(result.values.monto_cheque_desembolso, /\(RD\$750,000\.00\)$/);
+  assert.match(result.values.monto_gps_desembolso, /\(RD\$20,000\.00\)$/);
+  assert.match(result.values.remanente_desembolso, /^CIENTO NOVENTA Y DOS MIL QUINIENTOS .+\(RD\$192,500\.00\)$/);
+  const [date] = buildContractTemplateFields("", [{ key: "fecha_financiamiento", occurrences: 1 }], "autorizacion_desembolso").fields;
+  assert.equal(formatWordTemplateValue(date, result.values.fecha_financiamiento), "23/06/2026");
+});
+
+test("the authorization letter accepts an individual recipient and validates the company's GPS charge", async () => {
+  const { resolveDisbursementAuthorization } = await import("../app/contratos/disbursement-authorization.ts");
+  const authOperation = {
+    signature_date: "2026-06-25", application: { requested_amount_minor: 90_000_000 },
+    financing: { final_principal: { amount_minor: 90_000_000 } },
+  };
+  const recipient = {
+    cheque_beneficiario: "María García", cheque_entrega_tipo: "persona",
+    cheque_entrega_nombre: "Juan Mejía", cheque_entrega_identificacion: "000-0000000-2",
+  };
+  const result = resolveDisbursementAuthorization(authOperation, "Ana Pérez", { empresa_monto_gps_desembolso: "0" }, recipient);
+  assert.deepEqual(result.issues, []);
+  assert.equal(result.values.fecha_financiamiento, "2026-06-25");
+  assert.equal(result.values.cheque_beneficiario, "MARÍA GARCÍA");
+  assert.equal(result.values.cheque_entrega, "JUAN MEJÍA, cédula No. 000-0000000-2");
+  assert.match(result.values.remanente_desembolso, /\(RD\$0\.00\)$/);
+  assert.equal(resolveDisbursementAuthorization(authOperation, "Ana Pérez", {}, recipient).issues[0].key, "remanente_desembolso");
+  assert.equal(resolveDisbursementAuthorization(authOperation, "Ana Pérez", { empresa_monto_gps_desembolso: "abc" }, recipient).issues[0].key,
+    "empresa_monto_gps_desembolso");
 });

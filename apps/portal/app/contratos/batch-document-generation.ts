@@ -12,6 +12,7 @@ import {
 } from "@/app/configuracion/empresas/company-fields";
 import type { Client, Operation } from "@/app/clientes/clients-api";
 import { expedienteDownloadFilename } from "@/app/clientes/expediente-document-label";
+import { resolveDisbursementAmounts, resolveDisbursementCheque, type DisbursementCheque } from "./disbursement-authorization";
 import { documentTypeFromName, matchDocumentTemplate } from "@/app/clientes/document-template-match";
 import { loadOperationDocxTemplates, resolveDocumentTemplate, type LoadedDocumentTemplate } from "@/app/clientes/operation-templates";
 import { ApiError } from "@/lib/api";
@@ -113,6 +114,7 @@ export async function generateInitialExpedienteDocuments(input: {
   operation: Operation;
   preferredFormat: GeneratedFormat;
   requestDisbursementDistribution: (signal: AbortSignal) => Promise<string>;
+  requestDisbursementCheque: (signal: AbortSignal) => Promise<DisbursementCheque>;
   retryOnlyTypes?: readonly DocumentType[];
   regenerationDocuments?: readonly GeneratedDocumentMetadata[];
   requestConfirmedBalance?: (signal: AbortSignal) => Promise<{ confirmedBalanceMinor: number; balanceDate: string }>;
@@ -186,6 +188,21 @@ export async function generateInitialExpedienteDocuments(input: {
     !unavailable && usesDisbursementData(type) && entry?.template.native_variables?.some(field => field.key === "distribucion_desembolso"));
   const distribution = needsDistribution
     ? await input.requestDisbursementDistribution(requestSignal)
+    : undefined;
+  const needsCheque = resolvedTargets.some(({ type, entry, unavailable }) =>
+    !unavailable && type === "autorizacion_desembolso" && entry?.template.native_variables?.some(field => field.key === "cheque_entrega"));
+  const authorizationAmounts = needsCheque ? resolveDisbursementAmounts(operation, selectedCompany?.values) : undefined;
+  const authorizationCompany: Company | undefined = selectedCompany && {
+    ...selectedCompany,
+    values: { ...selectedCompany.values, empresa_razon_social: selectedCompany.values.empresa_razon_social?.trim() || selectedCompany.name },
+  };
+  const authorizationCompanyIssue = needsCheque && !authorizationCompany?.values.empresa_rnc?.trim()
+    ? "Completa el RNC de la empresa en su ficha."
+    : needsCheque && !authorizationCompany?.values.empresa_direccion?.trim()
+      ? "Completa el domicilio de la empresa en su ficha." : undefined;
+  const authorizationIssue = authorizationAmounts?.issues[0]?.message ?? authorizationCompanyIssue;
+  const cheque = needsCheque && !authorizationIssue
+    ? resolveDisbursementCheque(client.name, await input.requestDisbursementCheque(requestSignal))
     : undefined;
   const balance = resolvedTargets.some(target => target.type === "carta_saldo" && !target.unavailable)
     ? await input.requestConfirmedBalance?.(requestSignal)
@@ -317,18 +334,25 @@ export async function generateInitialExpedienteDocuments(input: {
         insuranceCompanyValues: issuerValues,
       });
 
+      const authorizationLetter = target.type === "autorizacion_desembolso" && fields.some(field => field.key === "cheque_entrega");
+      if (authorizationLetter && authorizationIssue) throw new NativeDocumentError(authorizationIssue);
+      if (authorizationLetter && cheque?.issues.length) throw new NativeDocumentError(cheque.issues[0].message);
+      const valuesForTemplate = authorizationLetter
+        ? { ...resolved.values, ...authorizationAmounts?.values, ...cheque?.values }
+        : usesDisbursementData(target.type) && distribution !== undefined
+          ? { ...resolved.values, distribucion_desembolso: distribution }
+          : resolved.values;
+
       const uppercaseValues = usesUppercaseDocumentData(target.type);
       const values = resolveCompanyAndDerivedValues(
         fields,
-        selectedCompany,
-        usesDisbursementData(target.type) && distribution !== undefined
-          ? { ...resolved.values, distribucion_desembolso: distribution }
-          : resolved.values,
+        authorizationLetter ? authorizationCompany : selectedCompany,
+        valuesForTemplate,
         key => isExpedienteField(key, target.type) ||
           (isInsuranceDocument && isInsuranceIssuerField(key)) ||
           (isInsuranceSale && isCompanyField(key) && !isCompanyContractClauseField(key)),
         uppercaseValues,
-        target.type !== "carta_oposicion",
+        target.type !== "carta_oposicion" && !authorizationLetter,
       );
 
       const hasDocumentValue = (key: string) => !isInsuranceIssuerField(key) && (
@@ -339,6 +363,7 @@ export async function generateInitialExpedienteDocuments(input: {
       const vehicleGaps = fields.filter(field => caseVehicleKeys.has(field.key) && validateTemplateField(field, values[field.key] ?? ""));
       if (vehicleGaps.length) throw new NativeDocumentError(missingVehicleMessage(vehicleGaps));
       for (const issue of resolved.issues) {
+        if (target.type === "autorizacion_desembolso" && !authorizationLetter && !fields.some(field => field.key === issue.key)) continue;
         if (!hasDocumentValue(issue.key)) {
           throw new NativeDocumentError(issue.message);
         }

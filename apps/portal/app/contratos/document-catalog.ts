@@ -30,6 +30,13 @@ export const insuranceSaleCaseFields = {
   numero_de_serie_del_motor: "vehiculo_motor",
 } as const;
 
+const authorizationFields = [
+  "fecha_financiamiento", "capital_desembolso", "monto_cheque_desembolso", "cheque_beneficiario", "cheque_entrega",
+  "monto_gps_desembolso", "remanente_desembolso",
+] as const;
+
+export const authorizationCaseFields: ReadonlySet<string> = new Set(authorizationFields);
+
 const vehicleReceipt = [...customer, ...vehicle, ...signature] as const;
 const receipt = [...customer, ...vehicle, "operacion_referencia", "fecha_contrato", ...signature] as const;
 
@@ -73,8 +80,9 @@ export const DOCUMENT_TYPES = [
   { id: "autorizacion_asegurar_vehiculo", label: "Carta de autorización para asegurar vehículo", requiredFields: [
     ...customer, "cliente_direccion", ...vehicle, ...signature,
   ] },
-  { id: "autorizacion_desembolso", label: "Autorización de desembolso", requiredFields: [
-    ...customer, "cliente_direccion", ...vehicle, ...signature, "monto_desembolso", "distribucion_desembolso",
+  { id: "autorizacion_desembolso", label: "Carta de autorización y designación", requiredFields: [
+    ...customer, "cliente_tratamiento", "cliente_nacionalidad", "cliente_ocupacion", "empresa_razon_social",
+    "empresa_rnc", "empresa_direccion", ...authorizationFields, ...vehicle,
   ] },
   { id: "designacion_cuenta", label: "Designación de cuenta", requiredFields: [
     ...customer, "cliente_direccion", ...signature, "monto_desembolso", "distribucion_desembolso",

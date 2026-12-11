@@ -4,6 +4,7 @@ type CompanyField = {
   description?: string;
   multiline?: boolean;
   identity?: boolean;
+  money?: boolean;
   placeholder?: string;
 };
 
@@ -11,6 +12,7 @@ export const companyNameKey = "empresa_razon_social";
 export const companyNameAlias = "empresa_nombre";
 export const companyNotaryNameKey = "empresa_notario_nombre";
 export const declarationWitnessNameKey = "empresa_testigo_usuario_nombre_declaracion";
+export const authorizationGpsKey = "empresa_monto_gps_desembolso";
 export const companyFieldLimit = 100;
 export const companyValueLimit = 1000;
 export const companyProfileLimit = 64 * 1024;
@@ -333,6 +335,13 @@ export const companyFieldGroups: { label: string; anchor?: string; description?:
     },
   ] },
   { label: "Seguro y GPS", fields: [
+    {
+      key: authorizationGpsKey,
+      label: "Monto de GPS en carta de desembolso (RD$)",
+      description: "Si se deja vacío, la carta usa RD$20,000.00. Escribe 0 si el GPS no se cobra.",
+      placeholder: "20,000.00",
+      money: true,
+    },
     {
       key: "empresa_aseguradora",
       label: "Aseguradora",

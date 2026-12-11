@@ -114,7 +114,23 @@ fn docx(xml: &str) -> Vec<u8> {
 }
 
 async fn add_template(app: &TestApp, user: TestUser, company: Uuid, document: &ParityCase) -> Uuid {
-    let source = docx(&document.document_xml);
+    upload_template(
+        app,
+        user,
+        company,
+        &document.label,
+        &docx(&document.document_xml),
+    )
+    .await
+}
+
+async fn upload_template(
+    app: &TestApp,
+    user: TestUser,
+    company: Uuid,
+    name: &str,
+    source: &[u8],
+) -> Uuid {
     let (status, upload) = app
         .post(
             user,
@@ -130,12 +146,12 @@ async fn add_template(app: &TestApp, user: TestUser, company: Uuid, document: &P
             .fetch_one(&app.admin)
             .await
             .unwrap();
-    app.storage.put(&key, &source, DOCX_MIME);
+    app.storage.put(&key, source, DOCX_MIME);
     let (status, template) = app
         .post(
             user,
             "/api/v1/contracts",
-            json!({"company_id": company, "upload_id": upload_id, "name": document.label}),
+            json!({"company_id": company, "upload_id": upload_id, "name": name}),
         )
         .await;
     assert_eq!(status, StatusCode::CREATED, "{template}");
@@ -243,9 +259,18 @@ async fn generated_case_artifacts_match_the_portal_for_all_catalog_types() {
             json!(contract),
             "{kind}"
         );
-        assert_eq!(
-            available["operator_fields"].as_array().unwrap().len(),
-            fixture.operator_values.as_object().unwrap().len()
+        let fields = available["operator_fields"].as_array().unwrap();
+        let operator = fixture.operator_values.as_object().unwrap();
+        assert!(
+            operator
+                .keys()
+                .all(|key| fields.iter().any(|field| field["key"] == key.as_str()))
+        );
+        assert!(
+            fields
+                .iter()
+                .filter(|field| field["required"] == true)
+                .all(|field| operator.contains_key(field["key"].as_str().unwrap()))
         );
         let id = Uuid::new_v4();
         let body = json!({"company_id":company, "document_type":kind, "format":"docx", "operator_values":fixture.operator_values});
@@ -295,6 +320,84 @@ async fn generated_case_artifacts_match_the_portal_for_all_catalog_types() {
             "docx"
         );
     }
+}
+
+#[tokio::test]
+async fn authorization_letter_renders_the_cheque_distribution_and_rejects_insufficient_capital() {
+    let app = TestApp::start_with_upload_limit(65_536).await;
+    let admin = app.superadmin().await;
+    let mut data = fixture();
+    data.operation["application"]["requested_amount_minor"] = json!(75_000_000);
+    data.operation["financing"]["final_principal"]["amount_minor"] = json!(96_250_000);
+    data.company["values"]["empresa_rnc"] = json!("000-00000-0");
+    data.company["values"]["empresa_monto_gps_desembolso"] = json!("21234.50");
+    let (company, operation) = seed_case(&app, admin, &data).await;
+    upload_template(
+        &app,
+        admin,
+        company,
+        "Carta de autorización y designación",
+        include_bytes!("../assets/carta-autorizacion-designacion.docx"),
+    )
+    .await;
+
+    let request = json!({
+        "company_id": company, "document_type": "autorizacion_desembolso", "format": "docx",
+        "operator_values": {
+            "cheque_entrega_tipo": "dealer",
+            "cheque_entrega_nombre": "Dealer de prueba",
+            "cheque_entrega_identificacion": "000000001",
+            "cheque_entrega_representante": "Iris de prueba",
+            "cheque_entrega_representante_cedula": "00000000002"
+        }
+    });
+    let id = Uuid::new_v4();
+    let (status, metadata) = app.put(admin, &url(operation, id), request.clone()).await;
+    assert_eq!(status, StatusCode::CREATED, "{metadata}");
+    let xml = word_xml(&download(&app, admin, id, DOCX_MIME).await);
+    for text in [
+        "01/02/2026",
+        "RD$962,500.00",
+        "RD$750,000.00",
+        "RD$21,234.50",
+        "RD$191,265.50",
+        "DARÍO NÚÑEZ FICTICIO",
+        "DEALER DE PRUEBA, RNC: 000-00000-1, representado por IRIS DE PRUEBA, cédula No. 000-0000000-2",
+    ] {
+        assert!(xml.contains(text), "Missing {text} in {xml}");
+    }
+
+    let mut invalid = request.clone();
+    invalid["operator_values"]
+        .as_object_mut()
+        .unwrap()
+        .remove("cheque_entrega_representante_cedula");
+    let (status, error) = app
+        .put(admin, &url(operation, Uuid::new_v4()), invalid)
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
+    assert!(
+        error["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("Cédula del representante")
+    );
+
+    sqlx::query("UPDATE yzy_contracts.companies
+                 SET variable_values = jsonb_set(variable_values, '{empresa_monto_gps_desembolso}', to_jsonb('300000'::text))
+                 WHERE id = $1")
+        .bind(company)
+        .execute(&app.admin)
+        .await
+        .unwrap();
+    let (status, error) = app
+        .put(admin, &url(operation, Uuid::new_v4()), request)
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
+    assert_eq!(
+        error["error"]["message"],
+        "La última cuota de capital debe cubrir el monto solicitado y el GPS."
+    );
 }
 
 #[tokio::test]
@@ -445,7 +548,7 @@ async fn disambiguates_validates_replays_and_saves_the_rendered_pdf() {
             admin,
             &put,
             json!({
-                "company_id":company, "document_type":"autorizacion_desembolso", "format":"docx",
+                "company_id":company, "document_type":"designacion_cuenta", "format":"docx",
                 "operator_values":{"distribucion_desembolso":" \n "}
             }),
         )
@@ -522,7 +625,7 @@ async fn operator_text_is_limited_to_one_thousand_characters_after_trimming() {
     let template = data
         .cases
         .iter()
-        .find(|case| case.kind == "autorizacion_desembolso")
+        .find(|case| case.kind == "designacion_cuenta")
         .unwrap();
     add_template(&app, admin, company, template).await;
     let document = Uuid::new_v4();

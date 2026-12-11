@@ -7,7 +7,7 @@ import { clientDirectoryGenerateHref, clientDirectoryRecordHref, expedienteDocum
 import { useUnsavedChanges } from "@/app/clientes/use-unsaved-changes";
 import { MonthlyPaymentTable } from "@/app/clientes/monthly-payment-table";
 import { hasOperationCompanyScope } from "@/app/clientes/operation-templates";
-import { conditionalSaleHandwrittenFields, documentFieldAliases, getDocumentType, insuranceScheduleFields, isInsuranceSaleCalculatedField } from "@/app/contratos/document-catalog";
+import { authorizationCaseFields, conditionalSaleHandwrittenFields, documentFieldAliases, getDocumentType, insuranceScheduleFields, isInsuranceSaleCalculatedField } from "@/app/contratos/document-catalog";
 import { matchDocumentTemplate, documentTypeFromName } from "@/app/clientes/document-template-match";
 import { expedienteDownloadFilename } from "@/app/clientes/expediente-document-label";
 import { buildCompanySnapshot, buildContractTemplateFields, fileBase, getContractCompanyFields } from "@/app/contratos/contract-template-fields";
@@ -89,6 +89,8 @@ export function GenerateDocument({ contractId, selection, clientSelection, inval
   const { detail } = useContract(contractId, accountId);
   const contract = detail.kind === "ready" ? detail.contract : undefined;
   const template = detail.kind === "ready" ? detail.template : null;
+  const requiresAuthorizationCase = (contract?.catalog_key === "autorizacion_desembolso" || clientSelection?.type === "autorizacion_desembolso")
+    && !selection;
   const incompatible = Boolean(expediente && contract && template && (
     !hasOperationCompanyScope(contract, expediente.standalone ? expediente.companyId : expediente.operation.company_id) ||
     !contract.original_file_name.toLowerCase().endsWith(".docx") ||
@@ -125,10 +127,10 @@ export function GenerateDocument({ contractId, selection, clientSelection, inval
         </nav>
       }
     >
-      {contextKind === "error" || contextKind === "invalid" || incompatible ? (
+      {contextKind === "error" || contextKind === "invalid" || incompatible || requiresAuthorizationCase ? (
         <section className={styles.panel} aria-labelledby="expediente-error">
           <h2 id="expediente-error">{clientSelection ? "No se pudo abrir el documento para este cliente" : "No se pudo abrir el documento del expediente"}</h2>
-          <p className={styles.failure} role="alert">{incompatible ? "Elige un Word compatible con el tipo de documento y la empresa emisora." : (clientContext.kind === "error" || clientContext.kind === "invalid" ? clientContext.message : "message" in operation ? operation.message : "Revisa el expediente seleccionado.")}</p>
+          <p className={styles.failure} role="alert">{requiresAuthorizationCase ? "Genera la carta de autorización y designación desde un expediente." : incompatible ? "Elige un Word compatible con el tipo de documento y la empresa emisora." : (clientContext.kind === "error" || clientContext.kind === "invalid" ? clientContext.message : "message" in operation ? operation.message : "Revisa el expediente seleccionado.")}</p>
           {clientSelection && clientContext.kind === "error" && (
             <Button type="button" variant="secondary" onClick={() => clientContext.reload()}>Reintentar</Button>
           )}
@@ -201,7 +203,8 @@ function DocumentForm({ accountId, expediente, companyScope, sharedCompanyIds, c
   const caseContext = expediente && !expediente.standalone ? expediente : undefined;
   const caseOperation = caseContext?.operation;
   const standalone = Boolean(individual);
-  const includeCompanyModelDefaults = !standalone && expediente?.type !== "carta_oposicion";
+  const authorizationLetter = caseContext?.type === "autorizacion_desembolso" && nativeVariables?.some(field => field.key === "cheque_entrega");
+  const includeCompanyModelDefaults = !standalone && expediente?.type !== "carta_oposicion" && !authorizationLetter;
   const conditionalSalePlan = caseContext?.type === "venta_condicional" ? caseOperation?.financing : undefined;
   const isInsuranceSale = caseContext?.type === "venta_condicional_seguro";
   const uppercaseValues = usesUppercaseDocumentData(expediente?.type ?? documentTypeFromName(title)?.id);
@@ -317,7 +320,8 @@ function DocumentForm({ accountId, expediente, companyScope, sharedCompanyIds, c
     .map(issue => ({ key: issue.key, label: nativeFieldLabel(issue.key) })) : [])];
   const vehicleIssue = vehicleGaps.length ? { key: "vehiculo", message: missingVehicleMessage(vehicleGaps) } : undefined;
   const missingFields = fields.filter(field => !(expediente && !standalone && caseVehicleKeys.has(field.key)) &&
-    !context.documentInputs.has(field.key) && !reviewKeys.has(field.key) &&
+    !context.documentInputs.has(field.key) && !(authorizationLetter && authorizationCaseFields.has(field.key)) &&
+    !reviewKeys.has(field.key) &&
     (standalone || !(companyNotaryField(field.key) || companyWitnessField(field.key) || companyContractClauseField(field.key))) &&
     !(expediente && fixedDates.has(field.key)) &&
     !(isInsuranceSale && (field.key === "fecha_de_firma" || isInsuranceSaleCalculatedField(field.key))) &&
@@ -342,6 +346,7 @@ function DocumentForm({ accountId, expediente, companyScope, sharedCompanyIds, c
       const value = standalone && companyEdits?.id === selectedCompany?.id ? companyEdits?.values[key] ?? saved : saved;
       return [key, documentClauseCase(key, normalizeWordTemplateLine(value), forceUpper)];
     }
+    if (authorizationLetter && authorizationCaseFields.has(key)) return [key, context.values[key] ?? ""];
     if (usesCaseExtraordinary && isExtraordinaryPaymentField(key)) return [key, context.values[key] ?? ""];
     if (isInsuranceSale && (key === "fecha_de_firma" || isInsuranceSaleCalculatedField(key))) return [key, context.values[key] ?? ""];
     if (caseContext?.type === "acto_seguro" && insuranceScheduleKeys.has(key) || isInsuranceDocument && key === "cantidad_cuotas_seguro") {
@@ -357,8 +362,10 @@ function DocumentForm({ accountId, expediente, companyScope, sharedCompanyIds, c
     if (companyEdits?.id === selectedCompany.id && Object.hasOwn(companyEdits.values, key)) {
       return [key, companyEdits.values[key]];
     }
-    return [key, documentClauseCase(key, normalizeWordTemplateLine(companyProfileValue(selectedCompany.values, key, includeCompanyModelDefaults)), forceUpper)];
-  })), [usesCaseExtraordinary, uppercaseValues, companyEdits, context.documentInputs, context.values, editedValues, caseContext, expediente, fields, fixedDates, includeCompanyModelDefaults, isInsuranceDocument, isInsuranceSale, selectedCompany, standalone]);
+    const saved = companyProfileValue(selectedCompany.values, key, includeCompanyModelDefaults);
+    const companyValue = authorizationLetter && key === "empresa_razon_social" ? saved || selectedCompany.name : saved;
+    return [key, documentClauseCase(key, normalizeWordTemplateLine(companyValue), forceUpper)];
+  })), [authorizationLetter, usesCaseExtraordinary, uppercaseValues, companyEdits, context.documentInputs, context.values, editedValues, caseContext, expediente, fields, fixedDates, includeCompanyModelDefaults, isInsuranceDocument, isInsuranceSale, selectedCompany, standalone]);
   const values = useMemo(() => {
     const next: Record<string, string> = { ...baseValues };
     for (const [key, source] of derivedWords) {
@@ -502,6 +509,7 @@ function DocumentForm({ accountId, expediente, companyScope, sharedCompanyIds, c
       : firstInvalid === "witnesses" ? document.getElementById("company-witnesses")
       : firstInvalid === "extraordinary" ? document.getElementById("extraordinary-plan-link")
       : firstInvalid === "company" ? companyTrigger.current
+      : firstInvalid === "expediente-cheque_entrega_tipo" ? expeditionContext.chequeRecipientTrigger.current
       : firstInvalid === "expediente-empresa_seguro_nombre" ? context.issuerTrigger?.current
       : formRef.current?.elements.namedItem(firstInvalid);
     if (control instanceof HTMLElement && !control.matches(":disabled")) control.focus();

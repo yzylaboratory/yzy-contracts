@@ -2,10 +2,11 @@ import { useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/arc/button/button";
 import { Input } from "@/components/arc/input/input";
 import { Textarea } from "@/components/arc/textarea/textarea";
+import { parseAmountMinor } from "@/app/clientes/amount-input";
 import { formatCedula, handleMaskedBackspace } from "@/app/clientes/client-masks";
 import { cedulaWords } from "@/app/contratos/expediente-fields";
 import type { Company } from "./companies-api";
-import { companyDraftDefaults, companyFieldGroups, companyFieldLimit, companyNameAlias, companyNameKey, companyProfileLimit, companyValueLimit, companyValuesSize, companyWitnessIdentityKeys, isReservedCompanyField } from "./company-fields";
+import { authorizationGpsKey, companyDraftDefaults, companyFieldGroups, companyFieldLimit, companyNameAlias, companyNameKey, companyProfileLimit, companyValueLimit, companyValuesSize, companyWitnessIdentityKeys, isReservedCompanyField } from "./company-fields";
 import shared from "../settings.module.css";
 import styles from "./company-settings.module.css";
 
@@ -53,6 +54,9 @@ function prepareCompany(draft: CompanyDraft) {
     const error = valueError(value);
     if (error) errors[key] = error;
     else if (value && companyWitnessIdentityKeys.has(key) && !/^(?:\d{11}|\d{3}-\d{7}-\d)$/.test(value)) errors[key] = "Escribe una cédula de 11 dígitos.";
+    else if (value && key === authorizationGpsKey && parseAmountMinor(value) === undefined) {
+      errors[key] = "Escribe un monto en pesos con hasta dos decimales.";
+    }
     if (value) values[key] = value;
   }
   if (!values[companyNameKey]) errors[companyNameKey] = "Escribe la razón social.";
@@ -141,7 +145,7 @@ export function CompanyEditor({ draft, editing, busy, error, onChange, onCancel,
               };
               if (field.identity) return <Input key={field.key} {...props} inputMode="numeric" placeholder="000-0000000-0" maxLength={13}
                 onKeyDown={event => handleMaskedBackspace(event, formatCedula, update)} />;
-              return field.multiline ? <Textarea key={field.key} {...props} rows={2} /> : <Input key={field.key} {...props} />;
+              return field.multiline ? <Textarea key={field.key} {...props} rows={2} /> : <Input key={field.key} {...props} inputMode={field.money ? "decimal" : undefined} />;
             })}
           </div>
         </section>

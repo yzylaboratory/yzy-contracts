@@ -13,6 +13,8 @@ import { applicationAmountLabel, applicationDateLabel } from "@/components/case-
 import { usePortalPreferences } from "@/app/configuracion/preferences-store";
 import type { GeneratedFormat } from "@/app/contratos/generated-documents-api";
 import { generateInitialExpedienteDocuments, type BatchGenerationResult, type BatchProgress } from "@/app/contratos/batch-document-generation";
+import type { DisbursementCheque } from "@/app/contratos/disbursement-authorization";
+import { DisbursementChequePrompt } from "@/app/contratos/disbursement-cheque-fields";
 import { MoneyField, typeMoney } from "@/app/contratos/money-field";
 import { moneyMinor } from "@/app/contratos/native-field-kinds";
 import { paymentDateAfterMonths } from "@/app/contratos/expediente-fields";
@@ -58,6 +60,10 @@ async function readVehicle(category: DocumentCategory, files: File[], signal: Ab
   return { vehicle: vehicleFromRegistration(reading.data), warnings: relevantWarnings(reading.warnings, registrationFieldLabels) };
 }
 import styles from "./clients.module.css";
+
+type DisbursementPrompt =
+  | { field: "distribution"; submit: (value: string) => void }
+  | { field: "cheque"; submit: (value: DisbursementCheque) => void };
 
 type LoanDraft = {
   status: OperationStatus;
@@ -148,9 +154,10 @@ export function LoanApplicationEditor({ accountId, companyId, client, operation,
   const [confirmBusy, setConfirmBusy] = useState<"saving" | "generating" | null>(null);
   const [confirmFailure, setConfirmFailure] = useState("");
   const [batchFormat, setBatchFormat] = useState<GeneratedFormat | null>(null);
-  const [distributionPrompt, setDistributionPrompt] = useState<{ submit: (value: string) => void } | null>(null);
+  const [disbursementPrompt, setDisbursementPrompt] = useState<DisbursementPrompt | null>(null);
   const [distributionDraft, setDistributionDraft] = useState("");
   const confirmedDistribution = useRef<{ operationId: string; value: string } | null>(null);
+  const confirmedCheque = useRef<{ operationId: string; value: DisbursementCheque } | null>(null);
   const formatSheetRef = useRef<HTMLDialogElement>(null);
   const [createdOperation, setCreatedOperation] = useState<Operation | null>(null);
   const [generationProgress, setGenerationProgress] = useState<BatchProgress | null>(null);
@@ -293,20 +300,17 @@ export function LoanApplicationEditor({ accountId, companyId, client, operation,
     onSaved(target, true);
   }
 
-  function requestDistribution(operationId: string, signal: AbortSignal): Promise<string> {
+  function requestDisbursement<T>(signal: AbortSignal, stored: T | undefined, prompt: (submit: (value: T) => void) => DisbursementPrompt) {
     signal.throwIfAborted();
-    if (confirmedDistribution.current?.operationId === operationId) {
-      return Promise.resolve(confirmedDistribution.current.value);
-    }
-    return new Promise((resolve, reject) => {
+    if (stored !== undefined) return Promise.resolve(stored);
+    return new Promise<T>((resolve, reject) => {
       const abort = () => reject(signal.reason);
       signal.addEventListener("abort", abort, { once: true });
-      setDistributionPrompt({ submit(value) {
+      setDisbursementPrompt(prompt(value => {
         signal.removeEventListener("abort", abort);
-        confirmedDistribution.current = { operationId, value };
-        setDistributionPrompt(null);
+        setDisbursementPrompt(null);
         resolve(value);
-      } });
+      }));
     });
   }
 
@@ -354,7 +358,20 @@ export function LoanApplicationEditor({ accountId, companyId, client, operation,
         operation: targetOperation,
         preferredFormat: format,
         retryOnlyTypes: retryTypes,
-        requestDisbursementDistribution: signal => requestDistribution(operationId, signal),
+        requestDisbursementDistribution: signal => requestDisbursement(
+          signal, confirmedDistribution.current?.operationId === operationId ? confirmedDistribution.current.value : undefined,
+          submit => ({ field: "distribution", submit(value: string) {
+            confirmedDistribution.current = { operationId, value };
+            submit(value);
+          } }),
+        ),
+        requestDisbursementCheque: signal => requestDisbursement(
+          signal, confirmedCheque.current?.operationId === operationId ? confirmedCheque.current.value : undefined,
+          submit => ({ field: "cheque", submit(value: DisbursementCheque) {
+            confirmedCheque.current = { operationId, value };
+            submit(value);
+          } }),
+        ),
         onProgress: progress => {
           if (mounted.current) setGenerationProgress(progress);
         },
@@ -393,7 +410,7 @@ export function LoanApplicationEditor({ accountId, companyId, client, operation,
       }
     } catch (error) {
       if (!mounted.current) return;
-      setDistributionPrompt(null);
+      setDisbursementPrompt(null);
       if (!controller.signal.aborted) setConfirmFailure(clientErrorMessage(error, "No se pudieron generar los documentos iniciales del expediente."));
       setConfirmBusy(null);
       onDirty(false);
@@ -568,14 +585,17 @@ export function LoanApplicationEditor({ accountId, companyId, client, operation,
       ? showingGenerationStage
         ? <section className={styles.panel} aria-labelledby="loan-application-title" data-tour="operation-generating">
           <h2 id="loan-application-title" ref={heading} tabIndex={-1}>
-            {distributionPrompt ? "Distribución del desembolso" : completionOperation ? "Expediente emitido" : "Emitiendo documentos del expediente"}
+            {disbursementPrompt?.field === "cheque" ? "Carta de autorización y designación"
+              : disbursementPrompt ? "Distribución del desembolso" : completionOperation ? "Expediente emitido" : "Emitiendo documentos del expediente"}
           </h2>
-          {distributionPrompt ? <form className={styles.stack} onSubmit={event => {
+          {disbursementPrompt?.field === "cheque" ? <DisbursementChequePrompt clientName={client.name}
+            onSubmit={disbursementPrompt.submit} onCancel={() => batchAbort.current?.abort()} cancelLabel="Volver a la revisión" />
+            : disbursementPrompt ? <form className={styles.stack} onSubmit={event => {
             event.preventDefault();
-            if (distributionDraft.trim()) distributionPrompt.submit(distributionDraft.trim());
+            if (distributionDraft.trim()) disbursementPrompt.submit(distributionDraft.trim());
           }}>
             <Textarea autoFocus label="¿Cómo se distribuye el desembolso?" name="distribucion_desembolso"
-              description="Indica los destinatarios y los montos. El reparto se incluirá en los documentos que lo soliciten."
+              description="Indica los destinatarios y los montos para la designación de cuenta."
               rows={3} required value={distributionDraft} onChange={event => setDistributionDraft(event.target.value)} />
             <div className={styles.actions}>
               <Button type="button" variant="secondary" onClick={() => batchAbort.current?.abort()}>Volver a la revisión</Button>

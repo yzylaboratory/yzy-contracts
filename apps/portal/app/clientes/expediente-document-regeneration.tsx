@@ -7,6 +7,8 @@ import { Button } from "@/components/arc/button/button";
 import { Input } from "@/components/arc/input/input";
 import { Textarea } from "@/components/arc/textarea/textarea";
 import { generateInitialExpedienteDocuments, type BatchProgress } from "@/app/contratos/batch-document-generation";
+import type { DisbursementCheque } from "@/app/contratos/disbursement-authorization";
+import { DisbursementChequePrompt } from "@/app/contratos/disbursement-cheque-fields";
 import { downloadBlob } from "@/app/contratos/document-export";
 import { listGeneratedDocuments, type GeneratedDocumentMetadata } from "@/app/contratos/generated-documents-api";
 import { parseAmountMinor } from "./amount-input";
@@ -15,7 +17,7 @@ import { clientErrorMessage, getClient, getExpediente, getLoanApplicationDocumen
 import { ExpedienteGenerationStage } from "./expediente-generation-stage";
 import styles from "./clients.module.css";
 
-type ManualData = { distribution: string; balance: string; balanceDate: string };
+type ManualData = { distribution: string; balance: string; balanceDate: string; cheque?: DisbursementCheque };
 type Pending = { documents: readonly GeneratedDocumentMetadata[]; loan: boolean };
 type Preparation = { blob: Blob; filename: string };
 type Report = {
@@ -24,7 +26,7 @@ type Report = {
   pending: Pending;
   loan?: Preparation;
 };
-type Prompt = { field: "distribution" | "balance"; resolve: (data: ManualData) => void };
+type Prompt = { field: "distribution" | "balance" | "cheque"; clientName?: string; resolve: (data: ManualData) => void };
 const noManualData = { distribution: "", balance: "", balanceDate: "" };
 
 async function issuedDocuments(accountId: string, operationId: string, signal: AbortSignal) {
@@ -67,13 +69,13 @@ export function ExpedienteDocumentRegeneration({ accountId, clientId, operationI
 
   useEffect(() => () => active.current?.abort(), []);
 
-  function requestManualData(field: Prompt["field"], signal: AbortSignal) {
+  function requestManualData(field: Prompt["field"], signal: AbortSignal, clientName?: string) {
     signal.throwIfAborted();
     return new Promise<ManualData>((resolve, reject) => {
       const abort = () => reject(signal.reason);
       signal.addEventListener("abort", abort, { once: true });
       setDraft(manualData.current);
-      setPrompt({ field, resolve(data) {
+      setPrompt({ field, clientName, resolve(data) {
         signal.removeEventListener("abort", abort);
         manualData.current = data;
         setPrompt(null);
@@ -108,6 +110,8 @@ export function ExpedienteDocumentRegeneration({ accountId, clientId, operationI
         regenerationDocuments: documents,
         requestDisbursementDistribution: async signal =>
           manualData.current.distribution || (await requestManualData("distribution", signal)).distribution,
+        requestDisbursementCheque: async signal =>
+          manualData.current.cheque ?? (await requestManualData("cheque", signal, client.name)).cheque!,
         requestConfirmedBalance: async signal => {
           const data = manualData.current.balanceDate ? manualData.current : await requestManualData("balance", signal);
           return { confirmedBalanceMinor: parseAmountMinor(data.balance)!, balanceDate: data.balanceDate };
@@ -177,7 +181,10 @@ export function ExpedienteDocumentRegeneration({ accountId, clientId, operationI
             </p>
           </div>
         </header>
-        {prompt ? <form className={styles.stack} onSubmit={event => {
+        {prompt?.field === "cheque" ? <DisbursementChequePrompt clientName={prompt.clientName ?? ""}
+          initial={draft.cheque} onSubmit={cheque => prompt.resolve({ ...draft, cheque })}
+          onCancel={() => active.current?.abort()} cancelLabel="Cancelar" portalContainer={dialog.current} />
+          : prompt ? <form className={styles.stack} onSubmit={event => {
           event.preventDefault();
           if (validPrompt) prompt.resolve({ ...draft, distribution: draft.distribution.trim() });
         }}>

@@ -1,3 +1,4 @@
+mod authorization;
 mod catalog;
 mod fields;
 mod values;
@@ -100,6 +101,9 @@ pub(super) struct GenerateCaseDocument {
     contract_id: Option<Uuid>,
     /// Operator inputs for this document type. The available-documents response declares the allowed keys.
     /// Text values are limited to 1000 characters after trimming.
+    /// For autorizacion_desembolso, cheque_entrega_tipo is dealer or persona.
+    /// Dealer deliveries require cheque_entrega_representante and cheque_entrega_representante_cedula.
+    /// An omitted cheque_beneficiario uses the client's name.
     #[serde(default)]
     operator_values: BTreeMap<String, String>,
 }
@@ -205,7 +209,6 @@ pub(super) async fn generate_document(
     }
 
     let kind = body.document_type;
-    let operator = normalize_operator_values(kind, &body.operator_values)?;
     // Include the requested ID (or its absence) and the original operator strings.
     // BTreeMap makes the digest independent of JSON object order.
     let fingerprint =
@@ -213,6 +216,7 @@ pub(super) async fn generate_document(
     if let Some(saved) = replay_case_document(&state, user.id, document_id, &fingerprint).await? {
         return Ok((StatusCode::OK, Json(saved)));
     }
+    let operator = normalize_operator_values(kind, &body.operator_values)?;
     if case.insurance_paid && kind.insurance() {
         return Err(ApiError::Validation(
             "El expediente indica que el seguro ya está pagado.".into(),
@@ -436,6 +440,7 @@ impl Generation<'_> {
             self.case,
             Context {
                 vehicle: &vehicle,
+                company: self.company_profile,
                 operator: Some(operator),
                 sales_commitment: sales_paragraph.as_deref(),
                 issuer: issuer_profile.as_ref(),
@@ -497,6 +502,7 @@ impl Generation<'_> {
             self.case,
             Context {
                 vehicle,
+                company: self.company_profile,
                 operator: None,
                 sales_commitment: None,
                 issuer: None,

@@ -11,6 +11,8 @@ import { getContract, getTemplate, type Contract } from "@/app/contratos/contrac
 import type { useCompanies } from "@/app/configuracion/empresas/use-companies";
 import { companyProfileValue, isCompanyField } from "@/app/configuracion/empresas/company-fields";
 import { isInsuranceIssuerField } from "@/app/contratos/contract-template-fields";
+import { chequeInputKeys, resolveDisbursementAuthorization, type DisbursementCheque } from "@/app/contratos/disbursement-authorization";
+import { DisbursementChequeFields } from "@/app/contratos/disbursement-cheque-fields";
 import { getDocumentType, INSURANCE_COMPANY_NAME, insuranceSaleDueDateKey, insuranceSaleInstallmentCount, isInsuranceCompanyName, type DocumentType } from "@/app/contratos/document-catalog";
 import { percentageDateKey, resolveExpedienteFields, signatureDateRequired } from "@/app/contratos/expediente-fields";
 import { hasInsuranceIssuerInContract, NativeDocumentError, readSalesCommitmentFromContract } from "@/app/contratos/native-document";
@@ -39,6 +41,8 @@ export function useExpedienteContext(input: {
   const [balance, setBalance] = useState("");
   const [balanceDate, setBalanceDate] = useState("");
   const [issuerId, setIssuerId] = useState("");
+  const [cheque, setCheque] = useState<DisbursementCheque>({});
+  const chequeRecipientTrigger = useRef<HTMLButtonElement>(null);
   const issuerTrigger = useRef<HTMLButtonElement>(null);
   const [attempt, setAttempt] = useState(0);
   const [templatesAttempt, setTemplatesAttempt] = useState(0);
@@ -48,6 +52,7 @@ export function useExpedienteContext(input: {
   const [literalIssuer, setLiteralIssuer] = useState<Check<boolean>>();
   const type = expediente?.type;
   const isInsuranceSale = type === "venta_condicional_seguro";
+  const authorizationLetter = type === "autorizacion_desembolso" && fieldKeys.includes("cheque_entrega");
   const isInsuranceAct = type === "acto_seguro";
   const companyId = expediente?.operation.company_id;
   const operationCompany = companies.kind === "ready" ? companies.items.find(company => company.id === companyId) : undefined;
@@ -140,8 +145,12 @@ export function useExpedienteContext(input: {
     insuranceCompanyName, insuranceCompanyValues: issuerValues,
   }) : { values: {}, issues: [] };
 
+  const authorization = authorizationLetter && expediente
+    ? resolveDisbursementAuthorization(expediente.operation, expediente.client.name, operationCompany?.values, cheque)
+    : undefined;
   const issues = resolved.issues
     .filter(issue => !["parrafo_compromiso_pago", "empresa_seguro_nombre"].includes(issue.key));
+  issues.push(...(authorization?.issues ?? []));
   if (needsSourceChoice && !sourceContractId) issues.push({
     key: "parrafo_compromiso_pago",
     message: templatesResult && "message" in templatesResult ? templatesResult.message : "Estamos buscando el Word de la venta condicional.",
@@ -155,7 +164,7 @@ export function useExpedienteContext(input: {
     key: "empresa_seguro_nombre",
     message: issuerCheck && "message" in issuerCheck ? issuerCheck.message : verifyLiteral ? "El Word debe incluir el nombre legal del emisor del seguro." : "Selecciona el perfil autorizado del emisor del seguro.",
   });
-  const waiting = needsSourceChoice && !templatesResult || type === "pagare_autentico" && Boolean(sourceContractId) && !salesParagraph || verifyLiteral && !issuerCheck || needsInsurance && companies.kind === "loading";
+  const waiting = needsSourceChoice && !templatesResult || type === "pagare_autentico" && Boolean(sourceContractId) && !salesParagraph || verifyLiteral && !issuerCheck || (needsInsurance || authorizationLetter) && companies.kind === "loading";
   const retry = () => setAttempt(value => value + 1);
   const needsSignature = Boolean(expediente && (isInsuranceSale || needsPercentageDate || fieldKeys.includes("fecha_firma") || getDocumentType(type)?.requiredFields.includes("fecha_firma")));
   if (needsSignature && !resolved.values.fecha_firma && !issues.some(issue => issue.key === "fecha_firma")) {
@@ -178,10 +187,13 @@ export function useExpedienteContext(input: {
     ...(type === "carta_saldo" ? ["saldo_confirmado", "fecha_saldo"] : []),
     ...(type === "pagare_autentico" ? ["parrafo_compromiso_pago"] : []),
     ...(issuerOptions.length ? ["empresa_seguro_nombre"] : []),
+    ...(authorizationLetter ? [...chequeInputKeys, "cheque_entrega"] : []),
   ]);
 
+  const values: Record<string, string> = { ...resolved.values, ...authorization?.values };
   return {
-    ...resolved, issues, waiting, documentInputs, issuerTrigger,
+    values,
+    issues, waiting, documentInputs, issuerTrigger, chequeRecipientTrigger,
     renderControls: (tourTarget: boolean, reviewAction: ReactNode, busy: boolean) => expediente && <div className={styles.expediente}>
       <div>
         <p className={styles.smallLabel}>Expediente</p>
@@ -208,6 +220,11 @@ export function useExpedienteContext(input: {
             <Button type="button" variant="secondary" disabled={busy} onClick={() => setTemplatesAttempt(value => value + 1)}>Actualizar plantillas de venta</Button>
           </div>}
         </>}
+        {authorizationLetter && <DisbursementChequeFields clientName={expediente.client.name} draft={cheque}
+          onChange={(key, value) => {
+            setCheque(current => ({ ...current, [key]: value }));
+            onChange(key);
+          }} errors={errors} busy={busy} prefix="expediente-" recipientTrigger={chequeRecipientTrigger} />}
         {reviewAction}
       </div>
       {needsInsurance && (issuerOptions.length > 1 ? <Select ref={issuerTrigger} label="Emisor del seguro" name="expediente-empresa_seguro_nombre" value={issuer?.id ?? ""} options={issuerOptions}

@@ -21,6 +21,7 @@ use crate::{
 };
 
 use super::{
+    authorization::{CHEQUE_FIELDS, Cheque, fill_authorization, normalize_cheque},
     catalog::{CaseDocumentType, CaseDocumentType::*, LEGACY_CASE_FIELDS},
     fields::{label, normalized_words},
 };
@@ -36,7 +37,7 @@ pub(super) const INSURER: &str = "INVERSIONES MARTÍNEZ ROSARIO, S.R.L.";
 
 #[derive(Clone, Copy, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
-enum OperatorFieldKind {
+pub(super) enum OperatorFieldKind {
     Text,
     Money,
     Date,
@@ -44,11 +45,11 @@ enum OperatorFieldKind {
 
 #[derive(Clone, Copy, Serialize, ToSchema)]
 pub(super) struct OperatorField {
-    key: &'static str,
-    label: &'static str,
-    kind: OperatorFieldKind,
+    pub(super) key: &'static str,
+    pub(super) label: &'static str,
+    pub(super) kind: OperatorFieldKind,
     #[schema(example = true)]
-    required: bool,
+    pub(super) required: bool,
 }
 
 pub(super) fn operator_fields(kind: CaseDocumentType) -> &'static [OperatorField] {
@@ -72,18 +73,18 @@ pub(super) fn operator_fields(kind: CaseDocumentType) -> &'static [OperatorField
             required: true,
         },
     ];
-    if kind.disbursement() {
-        DISTRIBUTION
-    } else if kind == CartaSaldo {
-        BALANCE
-    } else {
-        &[]
+    match kind {
+        AutorizacionDesembolso => CHEQUE_FIELDS,
+        DesignacionCuenta => DISTRIBUTION,
+        CartaSaldo => BALANCE,
+        _ => &[],
     }
 }
 
 #[derive(Default)]
 pub(super) struct OperatorValues<'a> {
     distribution: Option<&'a str>,
+    cheque: Option<Cheque>,
     balance_minor: Option<i64>,
     balance_date: Option<NaiveDate>,
 }
@@ -101,25 +102,19 @@ pub(super) fn normalize_operator_values(
             "El campo «{key}» no corresponde a este tipo de documento."
         )));
     }
+    if kind == AutorizacionDesembolso {
+        return Ok(OperatorValues {
+            cheque: Some(normalize_cheque(values)?),
+            ..Default::default()
+        });
+    }
     let mut result = OperatorValues::default();
     for field in fields {
-        let invalid =
-            || ApiError::Validation(format!("Falta o es inválido el campo «{}».", field.label));
-        let value = values
-            .get(field.key)
-            .map(|value| js_trim(value))
-            .filter(|value| !value.is_empty())
-            .ok_or_else(invalid)?;
+        let value = read_operator_value(values, field)?
+            .ok_or_else(|| invalid_operator_field(field.label))?;
+        let invalid = || invalid_operator_field(field.label);
         match field.kind {
-            OperatorFieldKind::Text => {
-                if value.chars().count() > MAX_VALUE_CHARACTERS {
-                    return Err(ApiError::Validation(format!(
-                        "El valor de «{}» supera el máximo de {MAX_VALUE_CHARACTERS} caracteres.",
-                        field.label
-                    )));
-                }
-                result.distribution = Some(value);
-            }
+            OperatorFieldKind::Text => result.distribution = Some(value),
             OperatorFieldKind::Money => {
                 result.balance_minor = Some(parse_amount_minor(value).ok_or_else(invalid)?)
             }
@@ -131,12 +126,38 @@ pub(super) fn normalize_operator_values(
     Ok(result)
 }
 
+pub(super) fn invalid_operator_field(label: &str) -> ApiError {
+    ApiError::Validation(format!("Falta o es inválido el campo «{label}»."))
+}
+
+pub(super) fn read_operator_value<'a>(
+    values: &'a BTreeMap<String, String>,
+    field: &OperatorField,
+) -> Result<Option<&'a str>, ApiError> {
+    let value = values
+        .get(field.key)
+        .map(|value| js_trim(value))
+        .filter(|value| !value.is_empty());
+    if field.required && value.is_none() {
+        return Err(invalid_operator_field(field.label));
+    }
+    if matches!(field.kind, OperatorFieldKind::Text)
+        && value.is_some_and(|value| value.chars().count() > MAX_VALUE_CHARACTERS)
+    {
+        return Err(ApiError::Validation(format!(
+            "El valor de «{}» supera el máximo de {MAX_VALUE_CHARACTERS} caracteres.",
+            field.label
+        )));
+    }
+    Ok(value)
+}
+
 fn js_trim(value: &str) -> &str {
     value.trim_matches(|ch: char| ch == '\u{feff}' || (ch.is_whitespace() && ch != '\u{0085}'))
 }
 
 /// parseAmountMinor in clientes/amount-input.ts (including the es-DO ambiguity rule).
-fn parse_amount_minor(value: &str) -> Option<i64> {
+pub(super) fn parse_amount_minor(value: &str) -> Option<i64> {
     static GROUP: LazyLock<Regex> = LazyLock::new(|| Regex::new(r",[0-9]{3}(?:,|$)").unwrap());
     let normalized = if value.starts_with("RD$") || value.contains('.') || GROUP.is_match(value) {
         value
@@ -206,7 +227,7 @@ pub(super) fn notarial_money_words(minor: i64) -> String {
     .to_uppercase()
 }
 
-fn notarial_money(minor: i64) -> String {
+pub(super) fn notarial_money(minor: i64) -> String {
     format!("{} ({})", notarial_money_words(minor), money_number(minor))
 }
 
@@ -215,7 +236,7 @@ fn add_months(date: NaiveDate, months: u32) -> Option<NaiveDate> {
         .filter(|date| (1..=9999).contains(&date.year()))
 }
 
-fn opt_date(date: Option<NaiveDate>) -> String {
+pub(super) fn opt_date(date: Option<NaiveDate>) -> String {
     date.filter(|date| (1..=9999).contains(&date.year()))
         .map(|date| date.to_string())
         .unwrap_or_default()
@@ -316,7 +337,7 @@ fn signature_extras(financing: &Financing, signature: NaiveDate) -> Vec<Payment>
 }
 
 impl CaseValues {
-    fn put(&mut self, key: impl Into<String>, value: impl Into<String>) {
+    pub(super) fn put(&mut self, key: impl Into<String>, value: impl Into<String>) {
         self.values.insert(key.into(), value.into());
     }
 
@@ -809,6 +830,14 @@ impl CaseValues {
         if let Some(distribution) = operator.and_then(|operator| operator.distribution) {
             result.put("distribucion_desembolso", distribution);
         }
+        if kind == AutorizacionDesembolso {
+            fill_authorization(
+                &mut result,
+                operation,
+                context.company,
+                operator.and_then(|operator| operator.cheque.as_ref()),
+            );
+        }
         if kind == VentaCondicionalSeguro {
             result.add_insurance_sale(signature, operation.insurance_installment_minor);
         }
@@ -862,6 +891,7 @@ pub(super) struct CaseValues {
 
 pub(super) struct Context<'a> {
     pub(super) vehicle: &'a Vehicle,
+    pub(super) company: &'a CompanyProfile,
     pub(super) operator: Option<&'a OperatorValues<'a>>,
     pub(super) sales_commitment: Option<&'a str>,
     pub(super) issuer: Option<&'a CompanyProfile>,
@@ -927,7 +957,11 @@ fn field_message(key: &str) -> String {
         "cuotas_intereses" => "Revisa los importes y el orden de las cuotas de intereses en la operación.",
         "cuota_final_capital" => "Completa el importe y la fecha de la cuota final de capital en la operación.",
         "total_financiamiento" | "total_financiamiento_letras" => "Revisa los importes de las cuotas de intereses y el capital para calcular el total.",
-        "monto_desembolso" => "Completa el importe de la cuota final de capital en la operación.",
+        "monto_desembolso" | "capital_desembolso" => "Completa el importe de la cuota final de capital en la operación.",
+        "fecha_financiamiento" => "Guarda la fecha del financiamiento o de firma en el expediente.",
+        "monto_cheque_desembolso" => "Completa el monto solicitado en la solicitud del expediente.",
+        "monto_gps_desembolso" => "Revisa el monto del GPS en la configuración de la empresa.",
+        "remanente_desembolso" => "La última cuota de capital debe cubrir el monto solicitado y el GPS.",
         "cantidad_cuotas" | "cantidad_cuotas_letras" => "Completa el calendario de cuotas en la operación.",
         "parrafo_compromiso_pago" => "Vincula el Word de la venta que contiene la cláusula de compromiso de pago.",
         "cantidad_cuotas_seguro" => "Indica una cantidad entera de cuotas del seguro mayor que cero.",
@@ -935,4 +969,25 @@ fn field_message(key: &str) -> String {
         "monto_de_cada_cuota" => "Guarda el monto de cada cuota del seguro en el detalle del expediente.",
         _ => return format!("Falta o es inválido el campo «{}».", label(key)),
     }.to_owned()
+}
+
+#[cfg(test)]
+mod authorization_letter_tests {
+    use super::*;
+
+    fn person() -> BTreeMap<String, String> {
+        [
+            ("cheque_entrega_tipo", "persona"),
+            ("cheque_entrega_nombre", "Receptor de prueba"),
+            ("cheque_entrega_identificacion", "00000000001"),
+        ]
+        .into_iter()
+        .map(|(key, value)| (key.into(), value.into()))
+        .collect()
+    }
+
+    #[test]
+    fn authorization_letter_accepts_an_individual_recipient_and_defaults_the_beneficiary() {
+        assert!(normalize_operator_values(AutorizacionDesembolso, &person()).is_ok());
+    }
 }

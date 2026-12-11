@@ -21,6 +21,9 @@ export function documentTypeFromName(name: string) {
   if (normalized === "pagare de seguro") {
     return DOCUMENT_TYPES.find(document => document.id === "pagare_seguro");
   }
+  if (normalized === "autorizacion de desembolso") {
+    return DOCUMENT_TYPES.find(document => document.id === "autorizacion_desembolso");
+  }
   if (normalized === "acuerdo de seguro") {
     return DOCUMENT_TYPES.find(document => document.id === "acuerdo_seguro");
   }

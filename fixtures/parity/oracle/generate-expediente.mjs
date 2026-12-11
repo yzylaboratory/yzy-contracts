@@ -1,5 +1,6 @@
 // Regenerate with node --import ./fixtures/parity/oracle/register.mjs fixtures/parity/oracle/generate-expediente.mjs
 // Runs the portal's expediente resolver and Word generator on synthetic cases.
+import assert from "node:assert/strict";
 import { readdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
@@ -17,6 +18,7 @@ globalThis.DOMParser = window.DOMParser;
 globalThis.XMLSerializer = window.XMLSerializer;
 const { zipSync, unzipSync } = requireFromPortal("fflate");
 
+const { resolveDisbursementAuthorization } = await import("../../../apps/portal/app/contratos/disbursement-authorization.ts");
 const { DOCUMENT_TYPES } = await import("../../../apps/portal/app/contratos/document-catalog.ts");
 const { resolveExpedienteFields, usesBoldNotarialDate, usesUppercaseDocumentData, isExpedienteField } =
   await import("../../../apps/portal/app/contratos/expediente-fields.ts");
@@ -39,7 +41,7 @@ const operation = {
     vehicle_type: "AUTOMÓVIL", make: "ENSAYO", model: "BRÚJULA", year: "2024", color: "AZUL",
     plate: "PRB0001", chassis_number: "PRUEBA00000000001", engine_number: "000914",
   },
-  application: { application_date: "2026-01-25", requested_amount_minor: 9900000 },
+  application: { application_date: "2026-01-25", requested_amount_minor: 7500000 },
   financing: {
     interest_installments: [
       { date: "2026-02-28", amount_minor: 250000 }, { date: "2026-03-31", amount_minor: 250000 },
@@ -54,7 +56,7 @@ const operation = {
 const company = {
   name: "Comercial Sintética", values: {
     empresa_razon_social: "Comercial Sintética, S.R.L.", empresa_nombre: "Comercial Sintética, S.R.L.",
-    empresa_direccion: "Edificio de Ensayo, Santiago",
+    empresa_direccion: "Edificio de Ensayo, Santiago", empresa_rnc: "000-00001-0", empresa_monto_gps_desembolso: "2500.50",
     empresa_notario_nombre: "LIC. PERSONA DE PRUEBA", empresa_testigo_richard: "TESTIGO A DE PRUEBA",
     empresa_testigo_usuario: "TESTIGO B DE PRUEBA", empresa_testigo_usuario_cedula: "000-0000003-0",
     empresa_oposicion_autorizado_nombre: "PERSONA AUTORIZADA DE PRUEBA",
@@ -68,6 +70,13 @@ const insurer = {
   empresa_razon_social: "INVERSIONES MARTÍNEZ ROSARIO, S.R.L.",
   empresa_representante_nombre: "REPRESENTANTE SINTÉTICO",
 };
+const chequeDelivery = {
+  cheque_entrega_tipo: "dealer",
+  cheque_entrega_nombre: "Distribuidora de Ensayo SRL",
+  cheque_entrega_identificacion: "000000020",
+  cheque_entrega_representante: "Julia de Prueba",
+  cheque_entrega_representante_cedula: "00000000040",
+};
 const distribution = "  Taller Sintético: RD$40,000.00.\nDarío: RD$50,000.00.  ";
 const saleClause = "El comprador se compromete a pagar {{abono_extraordinario_1_monto}} el {{fecha_abono_extraordinario_1}}, según las condiciones pactadas.";
 const salesCommitmentParagraph = extractSalesCommitment([saleClause], resolveExpedienteFields("venta_condicional", client, operation, {}).values);
@@ -79,7 +88,6 @@ const additional = {
   pagare_seguro: ["empresa_seguro_razon_social", "monto_cuota_seguro", "monto_total_seguro_letras", "fecha_primera_cuota_seguro", "fecha_ultima_cuota_seguro"],
   declaracion_jurada: ["cliente_ocupacion", "cliente_nombre_firma", "empresa_direccion"],
   autorizacion_data: ["cliente_nombre_firma", "cliente_direccion_transito", "nombre_del_notario"],
-  autorizacion_desembolso: ["empresa_direccion", "cliente_nombre_firma"],
   designacion_cuenta: ["nombre_del_notario", "fecha_contrato"],
   carta_saldo: ["saldo_confirmado_letras"],
 };
@@ -92,9 +100,10 @@ const cases = [];
 for (const definition of DOCUMENT_TYPES) {
   const type = definition.id;
   const isSale = ["venta_condicional", "venta_condicional_seguro"].includes(type);
-  const isDisbursement = ["autorizacion_desembolso", "designacion_cuenta"].includes(type);
+  const isAuthorization = type === "autorizacion_desembolso";
   const isInsuredSale = type === "venta_condicional_seguro";
-  const operatorValues = isDisbursement ? { distribucion_desembolso: distribution }
+  const operatorValues = isAuthorization ? chequeDelivery
+    : type === "designacion_cuenta" ? { distribucion_desembolso: distribution }
     : type === "carta_saldo" ? { saldo_confirmado: " RD$ 1,405.25 ", fecha_saldo: "2026-11-16" } : {};
   const keys = [...new Set([...definition.requiredFields, ...(additional[type] ?? [])])];
   const paragraphs = [
@@ -113,11 +122,17 @@ for (const definition of DOCUMENT_TYPES) {
     confirmedBalanceMinor: parseAmountMinor(operatorValues.saldo_confirmado ?? ""),
     balanceDate: operatorValues.fecha_saldo,
   });
-  if (isDisbursement) resolved.distribucion_desembolso = distribution.trim();
+  if (type === "designacion_cuenta") resolved.distribucion_desembolso = distribution.trim();
+  if (isAuthorization) {
+    const authorization = resolveDisbursementAuthorization(operation, client.name, company.values, chequeDelivery);
+    assert.deepEqual(authorization.issues, []);
+    Object.assign(resolved, authorization.values);
+  }
   const uppercase = usesUppercaseDocumentData(type);
   const values = resolveCompanyAndDerivedValues(fields, company, resolved, key =>
     isExpedienteField(key, type) || (definition.requiresInsuranceCompany && isInsuranceIssuerField(key)) ||
-    (isInsuredSale && isCompanyField(key) && !isCompanyContractClauseField(key)), uppercase);
+    (isInsuredSale && isCompanyField(key) && !isCompanyContractClauseField(key)), uppercase,
+    !isAuthorization && type !== "carta_oposicion");
   const snapshot = buildCompanySnapshot(company, getContractCompanyFields(fields, type), values, uppercase);
   const source = new Blob([zipSync({ "[Content_Types].xml": encoder.encode(typesXml), "word/document.xml": encoder.encode(documentXml) })]);
   const filled = await fillOriginalWord(source, "", fields, values, variables, false, isSale ? "docx" : undefined,

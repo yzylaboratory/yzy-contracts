@@ -135,7 +135,7 @@ function GenerationOptions({ accountId, clientId, companies, activeCompanyId }: 
               </div>
               <Link className={styles.expedienteLink} href="/clientes">Ir a Expedientes</Link>
             </li>}
-            {documents.map(({ id, label }) => id === "carta_oposicion" ? (
+            {documents.map(({ id, label }) => id === "carta_oposicion" || id === "autorizacion_desembolso" ? (
               <li key={id} className={styles.directoryRow}>
                 <div className={styles.directoryIdentity}>
                   <strong>{label}</strong>

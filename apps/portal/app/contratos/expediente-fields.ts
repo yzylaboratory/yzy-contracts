@@ -1,5 +1,5 @@
 import type { ClientWrite, OperationWrite, Payment, Vehicle } from "../clientes/clients-api";
-import { conditionalSaleHandwrittenFields, getDocumentType, insuranceSaleCaseFields, insuranceSaleDueDateKey, insuranceSaleInstallmentCount, insuranceScheduleFields, isInsuranceCompanyName, isInsuranceSaleCalculatedField, type DocumentType } from "./document-catalog";
+import { authorizationCaseFields, conditionalSaleHandwrittenFields, getDocumentType, insuranceSaleCaseFields, insuranceSaleDueDateKey, insuranceSaleInstallmentCount, insuranceScheduleFields, isInsuranceCompanyName, isInsuranceSaleCalculatedField, type DocumentType } from "./document-catalog";
 
 type Context = {
   confirmedBalanceMinor?: number;
@@ -244,6 +244,7 @@ export function missingVehicleMessage(fields: readonly { key: string; label: str
 
 export function isExpedienteField(key: string, type?: DocumentType) {
   return baseFields.has(key) ||
+    (type === "autorizacion_desembolso" && authorizationCaseFields.has(key)) ||
     (type === "acto_seguro" && insuranceScheduleMarkers.has(key)) ||
     (type === "pagare_seguro" && insuranceNoteFields.has(key)) ||
     Object.hasOwn(insuranceSaleCaseFields, key) ||
@@ -590,6 +591,8 @@ export function resolveExpedienteFields(type: DocumentType, client: ClientWrite,
     !(type === "acto_seguro" && insuranceScheduleMarkers.has(key)) &&
     // La distribución del desembolso se escribe a mano al generar.
     !(usesDisbursementData(type) && key === "distribucion_desembolso") &&
+    // Los importes y datos del cheque se validan con la empresa y el formulario de la carta.
+    !(type === "autorizacion_desembolso" && (authorizationCaseFields.has(key) || key.startsWith("empresa_"))) &&
     // Un vehículo importado con bill of lading aún no tiene placa ni matrícula.
     !(operation.vehicle.source_document === "bill_of_lading" && (key === "vehiculo_matricula" || key === "placa_del_vehiculo")));
   let insuranceIssues: { key: string; message: string }[] = [];

@@ -384,11 +384,16 @@ pub(super) fn resolve_company_values(
             let value = company_key.map_or_else(
                 || case.get(key).to_owned(),
                 |key| {
-                    let value = if kind == CartaOposicion {
+                    let value = if matches!(kind, CartaOposicion | AutorizacionDesembolso) {
                         company
                             .values
                             .get(&key)
                             .map(|value| value.trim())
+                            .filter(|value| !value.is_empty())
+                            .or_else(|| {
+                                (kind == AutorizacionDesembolso && key == "empresa_razon_social")
+                                    .then_some(company.name.trim())
+                            })
                             .unwrap_or("")
                             .to_owned()
                     } else {
