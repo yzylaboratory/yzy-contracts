@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type Ref } from "react";
+import { useCallback, useId, useRef, useState, type Ref } from "react";
 import { Button } from "@/components/arc/button/button";
 import { Input } from "@/components/arc/input/input";
 import { Select } from "@/components/arc/select/select";
@@ -54,21 +54,24 @@ export function DisbursementChequeFields({ clientName, draft, onChange, errors, 
   </fieldset>;
 }
 
-export function DisbursementChequePrompt({ clientName, initial, onSubmit, onCancel, cancelLabel, portalContainer }: {
+export function DisbursementChequePrompt({ clientName, initial, onSubmit, onCancel, cancelLabel }: {
   clientName: string;
   initial?: DisbursementCheque;
   onSubmit: (cheque: DisbursementCheque) => void;
   onCancel: () => void;
   cancelLabel: string;
-  portalContainer?: HTMLElement | null;
 }) {
   const [draft, setDraft] = useState<DisbursementCheque>(initial ?? {});
   const [validated, setValidated] = useState(false);
+  const [portalContainer, setPortalContainer] = useState<HTMLDialogElement | null>(null);
+  const formRef = useCallback((form: HTMLFormElement | null) => {
+    setPortalContainer(form?.closest("dialog") ?? null);
+  }, []);
   const recipientTrigger = useRef<HTMLButtonElement>(null);
   const { issues } = resolveDisbursementCheque(clientName, draft);
   const errors = validated ? Object.fromEntries(issues.map(issue => [issue.key, issue.message])) : {};
 
-  return <form className={styles.prompt} noValidate onSubmit={event => {
+  return <form ref={formRef} className={styles.prompt} noValidate onSubmit={event => {
     event.preventDefault();
     const first = issues[0];
     if (!first) { onSubmit(draft); return; }

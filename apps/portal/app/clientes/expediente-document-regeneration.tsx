@@ -183,7 +183,7 @@ export function ExpedienteDocumentRegeneration({ accountId, clientId, operationI
         </header>
         {prompt?.field === "cheque" ? <DisbursementChequePrompt clientName={prompt.clientName ?? ""}
           initial={draft.cheque} onSubmit={cheque => prompt.resolve({ ...draft, cheque })}
-          onCancel={() => active.current?.abort()} cancelLabel="Cancelar" portalContainer={dialog.current} />
+          onCancel={() => active.current?.abort()} cancelLabel="Cancelar" />
           : prompt ? <form className={styles.stack} onSubmit={event => {
           event.preventDefault();
           if (validPrompt) prompt.resolve({ ...draft, distribution: draft.distribution.trim() });
