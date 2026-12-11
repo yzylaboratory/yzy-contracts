@@ -407,6 +407,7 @@ fn reference_date(model: ReviewedModel, key: &str, date: NaiveDate, occurrence: 
     let year_words = integer_words(year as u64, false).to_uppercase();
     if key == "fecha_firma" {
         return match model {
+            ReviewedModel::CartaOposicion => format!("{day_number} de {month_name} de {year}"),
             ReviewedModel::AutorizacionDesembolso | ReviewedModel::AutorizacionAsegurarVehiculo => {
                 numeric_date(date)
             }
@@ -469,12 +470,18 @@ fn reference_treatment(model: ReviewedModel, input: &str) -> String {
         .unwrap_or(lower.as_str());
     let title = rest.strip_suffix('.').unwrap_or(rest);
     if !matches!(title, "sr" | "sra" | "señor" | "señora") {
-        return input.to_owned();
+        return if model == ReviewedModel::CartaOposicion {
+            format!("de {}", input.trim())
+        } else {
+            input.to_owned()
+        };
     }
     let female = title.ends_with('a');
     let article = if female { "la" } else { "el" };
     let abbreviation = if female { "Sra." } else { "Sr." };
     match model {
+        ReviewedModel::CartaOposicion if female => "de la Sra.".into(),
+        ReviewedModel::CartaOposicion => "del Sr.".into(),
         ReviewedModel::PagareAutentico => {
             format!("{article} {}", if female { "señora" } else { "señor" })
         }
@@ -857,4 +864,38 @@ pub(crate) fn add_company_edits(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opposition_dates_and_treatments_follow_the_reviewed_word() {
+        let model = ReviewedModel::CartaOposicion;
+        assert_eq!(
+            reference_word_value(model, "fecha_firma", 0, "2026-11-07", "2026-11-07"),
+            "07 de noviembre de 2026"
+        );
+        for (stored, expected) in [
+            ("SR.", "del Sr."),
+            ("La señora", "de la Sra."),
+            ("Dra.", "de Dra."),
+        ] {
+            assert_eq!(
+                reference_word_value(model, "cliente_tratamiento", 0, stored, stored),
+                expected
+            );
+        }
+        assert_eq!(
+            reference_word_value(
+                ReviewedModel::LevantamientoOposicion,
+                "cliente_tratamiento",
+                0,
+                "SR.",
+                "SR."
+            ),
+            "EL Sr."
+        );
+    }
 }

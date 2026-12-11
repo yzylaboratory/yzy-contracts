@@ -5444,6 +5444,7 @@ components:
       - autorizacion_asegurar_vehiculo
       - autorizacion_desembolso
       - designacion_cuenta
+      - carta_oposicion
       - levantamiento_oposicion
       - entrega_vehiculo
       - entrega_vehiculo_fines_saldo
@@ -6982,6 +6983,11 @@ components:
           - string
           - 'null'
           format: uuid
+        client_name:
+          type:
+          - string
+          - 'null'
+          description: Resolved from `client_id` or the operation's client for list responses.
         company:
           oneOf:
           - $ref: '#/components/schemas/CompanySnapshot'

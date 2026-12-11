@@ -7,6 +7,7 @@ import { Input } from "@/components/arc/input/input";
 import { Select } from "@/components/arc/select/select";
 import { isActiveAccount } from "@/lib/api";
 import type { Client } from "./clients-api";
+import { expedienteDownloadFilename } from "./expediente-document-label";
 import { oneAllianceClientValues, oneAllianceErrors, oneAllianceFieldVisible, oneAllianceSections, type OneAllianceValues } from "./one-alliance-fields";
 import styles from "./clients.module.css";
 
@@ -63,7 +64,8 @@ export function OneAllianceForm({ client, accountId }: { client: Client; account
         return;
       }
       if (await isActiveAccount(accountId) && form.current) {
-        downloadBlob(new Blob([new Uint8Array(pdf)], { type: "application/pdf" }), "Formulario One Alliance - Persona física.pdf");
+        downloadBlob(new Blob([new Uint8Array(pdf)], { type: "application/pdf" }),
+          expedienteDownloadFilename("Formulario de conocimiento · One Alliance", "pdf", client.name));
         setDownloaded(true);
       }
     } catch {

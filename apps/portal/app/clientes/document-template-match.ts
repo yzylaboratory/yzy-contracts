@@ -12,6 +12,9 @@ export function documentTypeFromName(name: string) {
   if (normalized === "autorizacion de datos") {
     return DOCUMENT_TYPES.find(document => document.id === "autorizacion_data");
   }
+  if (normalized === "carta de oposicion") {
+    return DOCUMENT_TYPES.find(document => document.id === "carta_oposicion");
+  }
   if (normalized === "levantamiento de oposicion") {
     return DOCUMENT_TYPES.find(document => document.id === "levantamiento_oposicion");
   }

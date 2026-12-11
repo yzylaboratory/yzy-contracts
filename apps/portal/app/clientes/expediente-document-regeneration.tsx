@@ -10,7 +10,8 @@ import { generateInitialExpedienteDocuments, type BatchProgress } from "@/app/co
 import { downloadBlob } from "@/app/contratos/document-export";
 import { listGeneratedDocuments, type GeneratedDocumentMetadata } from "@/app/contratos/generated-documents-api";
 import { parseAmountMinor } from "./amount-input";
-import { clientErrorMessage, getClient, getExpediente, getLoanApplicationDocument, loanApplicationFilename } from "./clients-api";
+import { loanApplicationDisplayFilename } from "./expediente-document-label";
+import { clientErrorMessage, getClient, getExpediente, getLoanApplicationDocument } from "./clients-api";
 import { ExpedienteGenerationStage } from "./expediente-generation-stage";
 import styles from "./clients.module.css";
 
@@ -123,7 +124,7 @@ export function ExpedienteDocumentRegeneration({ accountId, clientId, operationI
         setPreparingLoan(true);
         try {
           const blob = await getLoanApplicationDocument(accountId, operationId, "docx", signal);
-          loan = { blob, filename: loanApplicationFilename(operation, "docx") };
+          loan = { blob, filename: loanApplicationDisplayFilename("docx", client.name) };
         } catch (error) {
           signal.throwIfAborted();
           pending.loan = true;

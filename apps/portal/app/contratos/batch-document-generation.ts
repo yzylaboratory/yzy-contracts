@@ -11,6 +11,7 @@ import {
   isCompanyField,
 } from "@/app/configuracion/empresas/company-fields";
 import type { Client, Operation } from "@/app/clientes/clients-api";
+import { expedienteDownloadFilename } from "@/app/clientes/expediente-document-label";
 import { documentTypeFromName, matchDocumentTemplate } from "@/app/clientes/document-template-match";
 import { loadOperationDocxTemplates, resolveDocumentTemplate, type LoadedDocumentTemplate } from "@/app/clientes/operation-templates";
 import { ApiError } from "@/lib/api";
@@ -327,6 +328,7 @@ export async function generateInitialExpedienteDocuments(input: {
           (isInsuranceDocument && isInsuranceIssuerField(key)) ||
           (isInsuranceSale && isCompanyField(key) && !isCompanyContractClauseField(key)),
         uppercaseValues,
+        target.type !== "carta_oposicion",
       );
 
       const hasDocumentValue = (key: string) => !isInsuranceIssuerField(key) && (
@@ -414,7 +416,9 @@ export async function generateInitialExpedienteDocuments(input: {
       };
       requestSignal.throwIfAborted();
       await saveGeneratedArtifact(accountId, crypto.randomUUID(), contract.id, record, artifact);
-      generated.push({ type: target.type, label: target.label, filename });
+      const displayExtension = extension === "eml" ? "eml" as const : extension === "docx" ? "docx" as const : "pdf" as const;
+      const displayFilename = expedienteDownloadFilename(contract.name, displayExtension, client.name);
+      generated.push({ type: target.type, label: target.label, filename: displayFilename });
       queue[index] = { ...queue[index], status: "done", format: effectiveOutput };
       emitProgress(generated.length + failed.length, "generating", target.type, target.label);
     } catch (error) {

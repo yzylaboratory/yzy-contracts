@@ -313,7 +313,7 @@ function RecordView({ accountId, clientId, editing }: { accountId?: string; clie
       ) : (
         <>
           <ClientDetails client={client} />
-          <ClientIndividualDocuments accountId={accountId} clientId={client.id} />
+          <ClientIndividualDocuments accountId={accountId} clientId={client.id} clientName={client.name} />
         </>
       )}
     </PortalShell>

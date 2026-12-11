@@ -5,7 +5,7 @@ export const expedienteDocumentGroups: readonly {
   types: readonly (DocumentType | "solicitud_prestamo")[];
 }[] = [
   { title: "Solicitud y evaluación", types: ["solicitud_prestamo", "autorizacion_data", "declaracion_jurada"] },
-  { title: "Formalización del préstamo", types: ["venta_condicional", "pagare_autentico", "gps"] },
+  { title: "Formalización del préstamo", types: ["venta_condicional", "pagare_autentico", "gps", "carta_oposicion"] },
   { title: "Seguro del vehículo", types: ["autorizacion_asegurar_vehiculo", "acto_seguro", "pagare_seguro", "acuerdo_seguro"] },
   { title: "Desembolso y entrega", types: ["designacion_cuenta", "autorizacion_desembolso", "entrega_vehiculo"] },
   { title: "Recuperación o incumplimiento", types: ["entrega_voluntaria", "entrega_vehiculo_fines_saldo"] },

@@ -79,6 +79,12 @@ export const DOCUMENT_TYPES = [
   { id: "designacion_cuenta", label: "Designación de cuenta", requiredFields: [
     ...customer, "cliente_direccion", ...signature, "monto_desembolso", "distribucion_desembolso",
   ] },
+  { id: "carta_oposicion", label: "Carta de oposición a la DGII", requiredFields: [
+    ...customer, "cliente_tratamiento", "cliente_nacionalidad", "cliente_ocupacion", ...vehicle, ...signature,
+    "empresa_oposicion_autorizado_nombre", "empresa_oposicion_autorizado_cedula",
+    "empresa_oposicion_autorizado_nacionalidad", "empresa_oposicion_autorizado_ocupacion",
+    "empresa_representante_nombre_firma", "empresa_representante_cargo",
+  ] },
   { id: "levantamiento_oposicion", label: OPPOSITION_RELEASE_TITLE, requiredFields: [...customer, "cliente_direccion", ...vehicle] },
   { id: "entrega_vehiculo", label: "Entrega de vehículo", requiredFields: vehicleReceipt },
   { id: "entrega_vehiculo_fines_saldo", label: "Entrega de vehículo con fines de saldo", requiredFields: vehicleReceipt },

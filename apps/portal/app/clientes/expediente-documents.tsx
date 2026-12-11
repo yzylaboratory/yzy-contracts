@@ -17,7 +17,7 @@ import { clientErrorMessage, getLoanApplicationDocument, type Client, type Opera
 import { ExpedienteDocumentRegeneration } from "./expediente-document-regeneration";
 import { expedienteDocumentGroups, expedienteDocumentPosition } from "./expediente-document-groups";
 import { documentTypeFromName } from "./document-template-match";
-import { expedienteDocumentLabel, expedienteDownloadFilename } from "./expediente-document-label";
+import { expedienteDocumentLabel, expedienteDownloadFilename, generatedDocumentDownloadFilename, loanApplicationDisplayFilename } from "./expediente-document-label";
 import { DocumentsRowsSkeleton } from "./clients-skeleton";
 import { LoanApplicationDownload, LoanApplicationIncompleteActions, loanApplicationDocumentState } from "./loan-application-download";
 import { expedienteDocumentArchive } from "./expediente-document-archive";
@@ -34,15 +34,16 @@ function position(record: GeneratedDocumentMetadata) {
 type DocumentAction = "preview" | "download";
 
 const loanSelectionId = "solicitud_prestamo";
-const loanFilename = "Solicitud de préstamo.docx";
-
-async function loadDocumentAttachment(accountId: string, record: GeneratedDocumentMetadata) {
+async function loadDocumentAttachment(accountId: string, record: GeneratedDocumentMetadata, clientName?: string | null) {
   const format = record.format === "email"
     ? (await getGeneratedDocument(accountId, record.id)).email?.attachmentFormat
     : record.format;
   if (!format) throw new Error("Missing attachment format");
   const blob = await getGeneratedArtifact(accountId, record.id);
-  return { filename: expedienteDownloadFilename(record.contractName || record.filename, format), blob };
+  return {
+    filename: generatedDocumentDownloadFilename({ ...record, clientName: clientName ?? record.clientName }, format),
+    blob,
+  };
 }
 
 function SelectDocument({ name, selected, onChange, disabled }: {
@@ -64,9 +65,10 @@ export type LoanDocumentRow = {
   onCompleteApplication: () => void;
 };
 
-export function ExpedienteDocuments({ accountId, clientId, operationId, action, loan, onRegenerated }: {
+export function ExpedienteDocuments({ accountId, clientId, clientName, operationId, action, loan, onRegenerated }: {
   accountId: string;
   clientId: string;
+  clientName: string;
   operationId: string;
   action: ReactNode;
   loan?: LoanDocumentRow;
@@ -162,7 +164,7 @@ export function ExpedienteDocuments({ accountId, clientId, operationId, action, 
         setPreview({ url: URL.createObjectURL(pdf), name: expedienteDocumentLabel(record.contractName) });
         return;
       }
-      const { filename, blob } = await loadDocumentAttachment(accountId, record);
+      const { filename, blob } = await loadDocumentAttachment(accountId, record, clientName);
       if (await isActiveAccount(accountId) && section.current) downloadBlob(blob, filename);
     } catch (error) {
       if (section.current) setActionError(clientErrorMessage(error, action === "preview"
@@ -191,15 +193,17 @@ export function ExpedienteDocuments({ accountId, clientId, operationId, action, 
     setDownloadingZip(true);
     setActionError("");
     try {
-      const files = selectedDocuments.map(record => () => loadDocumentAttachment(accountId, record));
+      const files = selectedDocuments.map(record => () => loadDocumentAttachment(accountId, record, clientName));
       if (loanSelected) {
         files.unshift(async () => ({
-          filename: loanFilename,
+          filename: loanApplicationDisplayFilename("docx", clientName),
           blob: await getLoanApplicationDocument(accountId, operationId, "docx"),
         }));
       }
       const blob = await expedienteDocumentArchive(files, controller.signal);
-      if (await isActiveAccount(accountId) && !controller.signal.aborted) downloadBlob(blob, "Documentos del expediente.zip");
+      if (await isActiveAccount(accountId) && !controller.signal.aborted) {
+        downloadBlob(blob, expedienteDownloadFilename("Documentos del expediente", "zip", clientName));
+      }
     } catch (error) {
       if (!controller.signal.aborted) setActionError(clientErrorMessage(error, "No se pudo preparar el ZIP. Intenta descargar la selección de nuevo."));
     } finally {
@@ -278,7 +282,8 @@ export function ExpedienteDocuments({ accountId, clientId, operationId, action, 
                   </div>
                 </div>
               </div>
-              <div><LoanApplicationDownload accountId={accountId} client={loan.client} operation={loan.operation} format={loanFormat} filename={loanFilename} disabled={downloadingZip} /></div>
+              <div><LoanApplicationDownload accountId={accountId} client={loan.client} operation={loan.operation} format={loanFormat}
+                filename={loanApplicationDisplayFilename(loanFormat, clientName)} disabled={downloadingZip} /></div>
             </li>}
             {group.items.map(record => <li key={record.id} className={styles.documentStageEntry}>
               <div className={styles.documentSelection}>

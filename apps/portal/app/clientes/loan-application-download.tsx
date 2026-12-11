@@ -8,6 +8,7 @@ import { Button } from "@/components/arc/button/button";
 import { Tooltip } from "@/components/arc/tooltip/tooltip";
 import { isActiveAccount } from "@/lib/api";
 import { recordPortalActivity } from "@/lib/activity";
+import { loanApplicationDisplayFilename } from "./expediente-document-label";
 import { getLoanApplicationDocument, loanApplicationFilename, type Client, type Operation } from "./clients-api";
 import { missingLoanClientFields } from "./loan-application-fields";
 import { missingLoanVehicleFields } from "./vehicle-fields";
@@ -45,7 +46,9 @@ export function LoanApplicationDownload({ accountId, client, operation, format, 
   const [failure, setFailure] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const { blocked } = loanApplicationDocumentState(client, operation);
-  const downloadFilename = filename ?? loanApplicationFilename(operation, format);
+  const downloadFilename = filename ?? (client.name.trim()
+    ? loanApplicationDisplayFilename(format, client.name)
+    : loanApplicationFilename(operation, format));
 
   useEffect(() => {
     if (!previewUrl) return;

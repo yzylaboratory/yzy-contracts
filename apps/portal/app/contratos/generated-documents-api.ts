@@ -30,6 +30,7 @@ export type GeneratedDocumentMetadata = Pick<GeneratedOutput, "format" | "filena
   createdAt: string;
   hasArtifact?: boolean;
   clientId?: string;
+  clientName?: string;
 };
 
 export type GeneratedDocument = GeneratedOutput & GeneratedDocumentMetadata;
@@ -44,6 +45,7 @@ type MetadataResponse = Pick<GeneratedOutput, "format" | "filename"> & {
   operation_id?: string | null;
   document_type?: string | null;
   client_id?: string | null;
+  client_name?: string | null;
 };
 
 type EmailResponse = Omit<EmailDraft, "attachmentFormat"> & { attachment_format: DocumentFormat };
@@ -59,11 +61,11 @@ export type GeneratedDocumentStats = {
 
 const documentsPath = "/generated-documents";
 
-function metadata({ id, contract_id, contract_name, format, filename, created_at, has_artifact, company, operation_id, document_type, client_id }: MetadataResponse): GeneratedDocumentMetadata {
+function metadata({ id, contract_id, contract_name, format, filename, created_at, has_artifact, company, operation_id, document_type, client_id, client_name }: MetadataResponse): GeneratedDocumentMetadata {
   return {
     id, contractId: contract_id, contractName: contract_name, format, filename, createdAt: created_at, hasArtifact: has_artifact === true,
     ...(company && { company }), ...(operation_id && { operationId: operation_id }), ...(document_type && { documentType: document_type }),
-    ...(client_id && { clientId: client_id }),
+    ...(client_id && { clientId: client_id }), ...(client_name && { clientName: client_name }),
   };
 }
 

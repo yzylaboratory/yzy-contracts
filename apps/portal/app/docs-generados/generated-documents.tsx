@@ -12,6 +12,7 @@ import { errorMessage } from "@/app/contratos/contracts-api";
 import { documentDateKey, legacyHistoryWarning, syncLegacyGeneratedDocuments } from "@/app/contratos/contracts-store";
 import { createDocumentBlob, downloadBlob } from "@/app/contratos/document-export";
 import { DocumentPreviewDialog } from "@/app/contratos/document-preview-dialog";
+import { generatedDocumentDownloadFilename } from "@/app/clientes/expediente-document-label";
 import { getGeneratedArtifact, getGeneratedDocument, listGeneratedDocuments, renderGeneratedPdf, type GeneratedDocument, type GeneratedDocumentMetadata } from "@/app/contratos/generated-documents-api";
 import { isActiveAccount } from "@/lib/api";
 import { useSession } from "@/lib/session";
@@ -172,7 +173,7 @@ function GeneratedDocumentsList({ accountId, accountEmail }: {
         const detail = await getGeneratedDocument(accountId, record.id);
         if (!await isActiveAccount(accountId) || !searchInput.current) return;
         emailTrigger.current = trigger;
-        setEmailRecord(detail);
+        setEmailRecord({ ...detail, clientName: detail.clientName ?? record.clientName });
         return;
       }
       let blob: Blob;
@@ -183,9 +184,10 @@ function GeneratedDocumentsList({ accountId, accountEmail }: {
         blob = await createDocumentBlob(record.format, detail.contractName, detail.markdown);
       }
       if (!await isActiveAccount(accountId) || !searchInput.current) return;
-      downloadBlob(blob, record.filename);
-      setNotice({ text: record.hasArtifact ? `Se preparó la descarga de ${record.filename}.` : `Se descargó una copia reconstruida de ${record.filename}. Su diseño puede variar.` });
-      toast({ type: "success", title: record.hasArtifact ? "Descarga preparada" : "Copia reconstruida descargada", description: record.filename });
+      const downloadName = generatedDocumentDownloadFilename(record);
+      downloadBlob(blob, downloadName);
+      setNotice({ text: record.hasArtifact ? `Se preparó la descarga de ${downloadName}.` : `Se descargó una copia reconstruida de ${downloadName}. Su diseño puede variar.` });
+      toast({ type: "success", title: record.hasArtifact ? "Descarga preparada" : "Copia reconstruida descargada", description: downloadName });
     } catch (error) {
       if (searchInput.current) setNotice({ text: errorMessage(error, "No se pudo abrir el documento. Inténtalo de nuevo."), error: true });
     } finally {
@@ -403,8 +405,9 @@ function GeneratedDocumentsList({ accountId, accountEmail }: {
           accountEmail={accountEmail}
           onClose={closeEmail}
           onDownload={() => {
-            setNotice({ text: `Se preparó la descarga de ${emailRecord.filename}.` });
-            toast({ type: "success", title: "Borrador de correo preparado", description: emailRecord.filename });
+            const downloadName = generatedDocumentDownloadFilename(emailRecord, "eml");
+            setNotice({ text: `Se preparó la descarga de ${downloadName}.` });
+            toast({ type: "success", title: "Borrador de correo preparado", description: downloadName });
           }}
         />
       )}

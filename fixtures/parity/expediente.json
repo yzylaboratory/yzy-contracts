@@ -72,7 +72,13 @@
       "empresa_notario_nombre": "LIC. PERSONA DE PRUEBA",
       "empresa_testigo_richard": "TESTIGO A DE PRUEBA",
       "empresa_testigo_usuario": "TESTIGO B DE PRUEBA",
-      "empresa_testigo_usuario_cedula": "000-0000003-0"
+      "empresa_testigo_usuario_cedula": "000-0000003-0",
+      "empresa_oposicion_autorizado_nombre": "PERSONA AUTORIZADA DE PRUEBA",
+      "empresa_oposicion_autorizado_cedula": "00000000031",
+      "empresa_oposicion_autorizado_nacionalidad": "DOMINICANA",
+      "empresa_oposicion_autorizado_ocupacion": "COMERCIANTE",
+      "empresa_representante_nombre_firma": "FIRMA DE PRUEBA",
+      "empresa_representante_cargo": "GERENTE"
     }
   },
   "insurer": {
@@ -193,6 +199,21 @@
       },
       "expected_xml": "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body><w:p><w:r><w:t>• DARÍO NÚÑEZ FICTICIO</w:t></w:r></w:p><w:p><w:r><w:t>• 000-0000001-0</w:t></w:r></w:p><w:p><w:r><w:t xml:space=\"preserve\">• </w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t>CALLE DEL ENSAYO, EDIFICIO NUBE</w:t></w:r></w:p><w:p><w:r><w:t>• TREINTA Y UNO (31) días del mes de ENERO del año 2026</w:t></w:r></w:p><w:p><w:r><w:t>• NOVENTA MIL PESOS CON 00/100 CENTAVOS DOMINICANOS (RD$90,000.00)</w:t></w:r></w:p><w:p><w:r><w:t>• Taller Sintético: RD$40,000.00. Darío: RD$50,000.00.</w:t></w:r></w:p><w:p><w:r><w:t>• LIC. PERSONA DE PRUEBA</w:t></w:r></w:p><w:p><w:r><w:t>• 31/01/2026</w:t></w:r></w:p></w:body></w:document>",
       "company_values": {}
+    },
+    {
+      "type": "carta_oposicion",
+      "label": "Carta de oposición a la DGII",
+      "document_xml": "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body><w:p><w:r><w:t>• {{cliente_nombre}}</w:t></w:r></w:p><w:p><w:r><w:t>• {{cliente_cedula}}</w:t></w:r></w:p><w:p><w:r><w:t>• {{cliente_tratamiento}}</w:t></w:r></w:p><w:p><w:r><w:t>• {{cliente_nacionalidad}}</w:t></w:r></w:p><w:p><w:r><w:t>• {{cliente_ocupacion}}</w:t></w:r></w:p><w:p><w:r><w:t>• {{vehiculo_garantia}}</w:t></w:r></w:p><w:p><w:r><w:t>• {{fecha_firma}}</w:t></w:r></w:p><w:p><w:r><w:t>• {{empresa_oposicion_autorizado_nombre}}</w:t></w:r></w:p><w:p><w:r><w:t>• {{empresa_oposicion_autorizado_cedula}}</w:t></w:r></w:p><w:p><w:r><w:t>• {{empresa_oposicion_autorizado_nacionalidad}}</w:t></w:r></w:p><w:p><w:r><w:t>• {{empresa_oposicion_autorizado_ocupacion}}</w:t></w:r></w:p><w:p><w:r><w:t>• {{empresa_representante_nombre_firma}}</w:t></w:r></w:p><w:p><w:r><w:t>• {{empresa_representante_cargo}}</w:t></w:r></w:p></w:body></w:document>",
+      "operator_values": {},
+      "expected_xml": "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body><w:p><w:r><w:t>• DARÍO NÚÑEZ FICTICIO</w:t></w:r></w:p><w:p><w:r><w:t>• 000-0000001-0</w:t></w:r></w:p><w:p><w:r><w:t>• SR.</w:t></w:r></w:p><w:p><w:r><w:t>• dominicano</w:t></w:r></w:p><w:p><w:r><w:t>• DIBUJANTE</w:t></w:r></w:p><w:p><w:r><w:t>• Tipo AUTOMÓVIL, Marca ENSAYO, Modelo BRÚJULA, Año 2024, Color AZUL, Chasis PRUEBA00000000001, Placa PRB0001, Motor 000914</w:t></w:r></w:p><w:p><w:r><w:t>• 31 de enero de 2026</w:t></w:r></w:p><w:p><w:r><w:t>• PERSONA AUTORIZADA DE PRUEBA</w:t></w:r></w:p><w:p><w:r><w:t>• 000-0000003-1</w:t></w:r></w:p><w:p><w:r><w:t>• dominicana</w:t></w:r></w:p><w:p><w:r><w:t>• COMERCIANTE</w:t></w:r></w:p><w:p><w:r><w:t>• FIRMA DE PRUEBA</w:t></w:r></w:p><w:p><w:r><w:t>• GERENTE</w:t></w:r></w:p></w:body></w:document>",
+      "company_values": {
+        "empresa_oposicion_autorizado_nombre": "PERSONA AUTORIZADA DE PRUEBA",
+        "empresa_oposicion_autorizado_cedula": "000-0000003-1",
+        "empresa_oposicion_autorizado_nacionalidad": "dominicana",
+        "empresa_oposicion_autorizado_ocupacion": "COMERCIANTE",
+        "empresa_representante_nombre_firma": "FIRMA DE PRUEBA",
+        "empresa_representante_cargo": "GERENTE"
+      }
     },
     {
       "type": "levantamiento_oposicion",

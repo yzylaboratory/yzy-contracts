@@ -655,7 +655,7 @@ test("the downloadable demonstration Word files contain all required markers", (
     const keys = Array.from(xml.matchAll(/\{\{([a-z_]+)\}\}/g), match => match[1]);
     assert.ok(hasDocumentTemplateFields(type, keys));
   }
-  assert.equal(DOCUMENT_TYPES.length, 18);
+  assert.equal(DOCUMENT_TYPES.length, 19);
   assert.equal(getDocumentType("desembolso"), undefined);
 });
 
@@ -672,7 +672,7 @@ test("initial expediente generation excludes post-closing document types and omi
     "acuerdo_seguro",
     "autorizacion_asegurar_vehiculo",
   ]);
-  assert.equal(INITIAL_EXPEDIENTE_DOCUMENT_TYPES.length, 14);
+  assert.equal(INITIAL_EXPEDIENTE_DOCUMENT_TYPES.length, 15);
   assert.equal(INITIAL_EXPEDIENTE_DOCUMENT_TYPES.includes("venta_condicional_seguro"), false);
   assert.equal(getDocumentType("acto_seguro").label, "CONTRATO DE VENTA CONDICIONAL DE MUEBLES (SEGURO)");
   for (const excluded of POST_CLOSING_DOCUMENT_TYPES) {
@@ -683,7 +683,7 @@ test("initial expediente generation excludes post-closing document types and omi
 
   assert.deepEqual(initialExpedienteDocumentTypes({ insurancePaid: false }), [...INITIAL_EXPEDIENTE_DOCUMENT_TYPES]);
   const paidTypes = initialExpedienteDocumentTypes({ insurancePaid: true });
-  assert.equal(paidTypes.length, 10);
+  assert.equal(paidTypes.length, 11);
   for (const excluded of INSURANCE_DOCUMENT_TYPES) {
     assert.equal(isInsuranceDocumentType(excluded), true);
     assert.equal(paidTypes.includes(excluded), false);
@@ -697,6 +697,7 @@ test("initial expediente generation excludes post-closing document types and omi
     "autorizacion_data",
     "autorizacion_desembolso",
     "designacion_cuenta",
+    "carta_oposicion",
     "levantamiento_oposicion",
     "entrega_vehiculo",
   ]);
@@ -1662,7 +1663,7 @@ test("expediente document groups cover every selectable document in lending orde
   assert.equal(types[0], "solicitud_prestamo");
   assert.equal(types.length, SELECTABLE_DOCUMENT_TYPES.length + 1);
   assert.deepEqual(new Set(types.slice(1)), new Set(SELECTABLE_DOCUMENT_TYPES.map(document => document.id)));
-  assert.deepEqual(expedienteDocumentGroups.map(group => group.types.length), [3, 3, 4, 3, 2, 3]);
+  assert.deepEqual(expedienteDocumentGroups.map(group => group.types.length), [3, 4, 4, 3, 2, 3]);
   assert.equal(expedienteDocumentPosition("venta_condicional_seguro"), expedienteDocumentPosition("acto_seguro"));
   assert.equal(expedienteDocumentPosition(undefined), types.length);
 });

@@ -100,6 +100,7 @@ export function resolveCompanyAndDerivedValues(
   contextValues: Record<string, string>,
   isExpedienteValue: (key: string) => boolean,
   uppercase = false,
+  includeModelDefaults = true,
 ) {
   const base = Object.fromEntries(fields.map(({ key, kind }) => {
     const forceUpper = uppercase && kind !== "email";
@@ -119,7 +120,7 @@ export function resolveCompanyAndDerivedValues(
     }
     if (!isCompanyField(key)) return [key, documentClauseCase(key, contextValues[key] ?? "", forceUpper)];
     if (!selectedCompany) return [key, ""];
-    return [key, documentClauseCase(key, normalizeWordTemplateLine(companyProfileValue(selectedCompany.values, key)), forceUpper)];
+    return [key, documentClauseCase(key, normalizeWordTemplateLine(companyProfileValue(selectedCompany.values, key, includeModelDefaults)), forceUpper)];
   }));
 
   const values: Record<string, string> = { ...base };

@@ -57,6 +57,11 @@ const company = {
     empresa_direccion: "Edificio de Ensayo, Santiago",
     empresa_notario_nombre: "LIC. PERSONA DE PRUEBA", empresa_testigo_richard: "TESTIGO A DE PRUEBA",
     empresa_testigo_usuario: "TESTIGO B DE PRUEBA", empresa_testigo_usuario_cedula: "000-0000003-0",
+    empresa_oposicion_autorizado_nombre: "PERSONA AUTORIZADA DE PRUEBA",
+    empresa_oposicion_autorizado_cedula: "00000000031",
+    empresa_oposicion_autorizado_nacionalidad: "DOMINICANA",
+    empresa_oposicion_autorizado_ocupacion: "COMERCIANTE",
+    empresa_representante_nombre_firma: "FIRMA DE PRUEBA", empresa_representante_cargo: "GERENTE",
   },
 };
 const insurer = {

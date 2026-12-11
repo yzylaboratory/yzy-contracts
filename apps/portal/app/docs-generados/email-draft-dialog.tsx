@@ -5,6 +5,7 @@ import { Button } from "@/components/arc/button/button";
 import { Input } from "@/components/arc/input/input";
 import { Textarea } from "@/components/arc/textarea/textarea";
 import { usePortalPreferences } from "@/app/configuracion/preferences-store";
+import { generatedDocumentDownloadFilename } from "@/app/clientes/expediente-document-label";
 import { getGeneratedArtifact, type GeneratedDocument } from "@/app/contratos/generated-documents-api";
 import { createDocumentBlob, createEmailDraftBlob, downloadBlob, isEmailAddress } from "@/app/contratos/document-export";
 import { isActiveAccount } from "@/lib/api";
@@ -29,7 +30,8 @@ export function EmailDraftDialog({ record, accountId, accountEmail, onClose, onD
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<"to" | "subject" | "message", string>>>({});
-  const attachmentName = record.filename.replace(/\.[^.]+$/, "") + `.${attachmentFormat}`;
+  const attachmentName = generatedDocumentDownloadFilename(record, attachmentFormat);
+  const emlFilename = generatedDocumentDownloadFilename(record, "eml");
 
   useEffect(() => {
     const element = dialog.current;
@@ -62,7 +64,7 @@ export function EmailDraftDialog({ record, accountId, accountEmail, onClose, onD
         : await createDocumentBlob(attachmentFormat, record.contractName, record.markdown);
       const draft = await createEmailDraftBlob({ to: to.trim(), cc, subject: subject.trim(), message: message.trim(), attachment, attachmentName });
       if (!await isActiveAccount(accountId) || !dialog.current?.open) return;
-      downloadBlob(draft, record.filename);
+      downloadBlob(draft, emlFilename);
       onDownload();
       dialog.current?.close();
     } catch {

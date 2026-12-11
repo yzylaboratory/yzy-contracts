@@ -213,6 +213,10 @@ pub struct DocumentMetadata {
     pub operation_id: Option<Uuid>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub client_id: Option<Uuid>,
+    /// Resolved from `client_id` or the operation's client for list responses.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[sqlx(default)]
+    pub client_name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[sqlx(json(nullable))]
     pub(super) company: Option<CompanySnapshot>,

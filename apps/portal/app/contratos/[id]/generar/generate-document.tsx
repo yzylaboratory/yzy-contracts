@@ -9,6 +9,7 @@ import { MonthlyPaymentTable } from "@/app/clientes/monthly-payment-table";
 import { hasOperationCompanyScope } from "@/app/clientes/operation-templates";
 import { conditionalSaleHandwrittenFields, documentFieldAliases, getDocumentType, insuranceScheduleFields, isInsuranceSaleCalculatedField } from "@/app/contratos/document-catalog";
 import { matchDocumentTemplate, documentTypeFromName } from "@/app/clientes/document-template-match";
+import { expedienteDownloadFilename } from "@/app/clientes/expediente-document-label";
 import { buildCompanySnapshot, buildContractTemplateFields, fileBase, getContractCompanyFields } from "@/app/contratos/contract-template-fields";
 import { nativeFieldLabel } from "@/app/contratos/native-field-label";
 import { caseVehicleKeys, missingVehicleMessage, documentClauseCase, expedienteExtraordinaryPayments, isExpedienteField, isExtraordinaryPaymentField, multilinePaymentFields, percentageDateKey, usesBoldNotarialDate, usesSignatureAsContractDate, usesUppercaseDocumentData } from "@/app/contratos/expediente-fields";
@@ -200,6 +201,7 @@ function DocumentForm({ accountId, expediente, companyScope, sharedCompanyIds, c
   const caseContext = expediente && !expediente.standalone ? expediente : undefined;
   const caseOperation = caseContext?.operation;
   const standalone = Boolean(individual);
+  const includeCompanyModelDefaults = !standalone && expediente?.type !== "carta_oposicion";
   const conditionalSalePlan = caseContext?.type === "venta_condicional" ? caseOperation?.financing : undefined;
   const isInsuranceSale = caseContext?.type === "venta_condicional_seguro";
   const uppercaseValues = usesUppercaseDocumentData(expediente?.type ?? documentTypeFromName(title)?.id);
@@ -289,7 +291,7 @@ function DocumentForm({ accountId, expediente, companyScope, sharedCompanyIds, c
     if (witness) return Boolean(selectedCompany && !missingWitnesses.includes(field));
     const clause = companyContractClauseField(key);
     if (clause) {
-      const value = companyProfileValue(selectedCompany?.values, key, !standalone);
+      const value = companyProfileValue(selectedCompany?.values, key, includeCompanyModelDefaults);
       return Boolean(value.trim() && !validateTemplateField(field, value) && companies.kind !== "loading");
     }
     if (!expediente) return false;
@@ -297,7 +299,7 @@ function DocumentForm({ accountId, expediente, companyScope, sharedCompanyIds, c
     if (usesCaseExtraordinary && isExtraordinaryPaymentField(key)) return false;
     if (context.documentInputs.has(key) && key !== "parrafo_compromiso_pago") return false;
     const prefilled = contextField(key) ? context.values[key]
-      : isCompanyField(key) ? companyProfileValue(selectedCompany?.values, key, !standalone) : undefined;
+      : isCompanyField(key) ? companyProfileValue(selectedCompany?.values, key, includeCompanyModelDefaults) : undefined;
     return Boolean(prefilled?.trim() && !validateTemplateField(field, prefilled));
   });
   const reviewKeys = new Set(reviewFields.map(field => field.key));
@@ -336,7 +338,7 @@ function DocumentForm({ accountId, expediente, companyScope, sharedCompanyIds, c
       return [key, documentClauseCase(key, normalizeWordTemplateLine(standalone ? editedValues[key] ?? saved : saved), forceUpper)];
     }
     if (companyContractClauseField(key)) {
-      const saved = companyProfileValue(selectedCompany?.values, key, !standalone);
+      const saved = companyProfileValue(selectedCompany?.values, key, includeCompanyModelDefaults);
       const value = standalone && companyEdits?.id === selectedCompany?.id ? companyEdits?.values[key] ?? saved : saved;
       return [key, documentClauseCase(key, normalizeWordTemplateLine(value), forceUpper)];
     }
@@ -355,8 +357,8 @@ function DocumentForm({ accountId, expediente, companyScope, sharedCompanyIds, c
     if (companyEdits?.id === selectedCompany.id && Object.hasOwn(companyEdits.values, key)) {
       return [key, companyEdits.values[key]];
     }
-    return [key, documentClauseCase(key, normalizeWordTemplateLine(companyProfileValue(selectedCompany.values, key, !standalone)), forceUpper)];
-  })), [usesCaseExtraordinary, uppercaseValues, companyEdits, context.documentInputs, context.values, editedValues, caseContext, expediente, fields, fixedDates, isInsuranceDocument, isInsuranceSale, selectedCompany, standalone]);
+    return [key, documentClauseCase(key, normalizeWordTemplateLine(companyProfileValue(selectedCompany.values, key, includeCompanyModelDefaults)), forceUpper)];
+  })), [usesCaseExtraordinary, uppercaseValues, companyEdits, context.documentInputs, context.values, editedValues, caseContext, expediente, fields, fixedDates, includeCompanyModelDefaults, isInsuranceDocument, isInsuranceSale, selectedCompany, standalone]);
   const values = useMemo(() => {
     const next: Record<string, string> = { ...baseValues };
     for (const [key, source] of derivedWords) {
@@ -413,7 +415,9 @@ function DocumentForm({ accountId, expediente, companyScope, sharedCompanyIds, c
     if (previewUrl) return () => URL.revokeObjectURL(previewUrl);
   }, [previewUrl]);
   const base = fileBase(title, catalogKey);
-  const attachmentName = `${base}.${attachmentFormat}`;
+  const downloadClientName = caseContext?.client.name ?? individual?.client.name;
+  const downloadExtension = (format: "pdf" | "docx" | "eml") => expedienteDownloadFilename(title, format, downloadClientName);
+  const attachmentName = downloadExtension(attachmentFormat);
   const cc = isEmailAddress(copyEmail) && copyEmail.toLowerCase() !== recipient.trim().toLowerCase()
     ? copyEmail
     : undefined;
@@ -550,12 +554,13 @@ function DocumentForm({ accountId, expediente, companyScope, sharedCompanyIds, c
         return;
       }
 
-      const filename = `${base}.${output === "email" ? "eml" : output}`;
+      const savedFilename = `${base}.${output === "email" ? "eml" : output}`;
+      const downloadFilename = downloadExtension(output === "email" ? "eml" : output);
       const email: GeneratedOutput["email"] = output === "email"
         ? { to: recipient.trim(), ...(cc && { cc }), subject: subject.trim(), message, attachmentFormat }
         : undefined;
       const record = {
-        format: output, filename, markdown: "", ...(email && { email }), ...(company && { company }),
+        format: output, filename: savedFilename, markdown: "", ...(email && { email }), ...(company && { company }),
         ...(caseContext && { operationId: caseContext.operation.id, documentType: caseContext.type }),
         ...(individual && { clientId: individual.client.id, documentType: individual.type }),
       };
@@ -573,13 +578,13 @@ function DocumentForm({ accountId, expediente, companyScope, sharedCompanyIds, c
       recording = false;
 
       if (!await isActiveAccount(accountId) || !mounted.current) return;
-      downloadBlob(blob, filename);
+      downloadBlob(blob, downloadFilename);
       pendingSave.current.delete(payload);
-      setNotice(`Descarga solicitada. ${filename}`);
+      setNotice(`Descarga solicitada. ${downloadFilename}`);
       toast({
         type: "success",
         title: output === "email" ? "Borrador de correo preparado" : "Documento generado",
-        description: filename,
+        description: downloadFilename,
       });
       if (individual) {
         onDirty?.(false);

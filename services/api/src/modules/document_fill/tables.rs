@@ -25,6 +25,10 @@ pub(super) const REVIEWED_BODIES: &[(&str, ReviewedModel)] = &[
         ReviewedModel::AutorizacionDesembolso,
     ),
     (
+        "8d9197028fa242edde8d4dd58be76ebbe339419287edab8f7b11c58aece3a73a",
+        ReviewedModel::CartaOposicion,
+    ),
+    (
         "3794dc19e193d55ddc3c0cb6610f2e1d2fc463971c0b7b78c9ec3e4fd3abfd3f",
         ReviewedModel::DeclaracionJurada,
     ),
@@ -1051,6 +1055,22 @@ pub(super) const COMPANY_LABELS: &[(&str, &str)] = &[
     ),
     ("empresa_notario_matricula", "Matrícula del notario"),
     ("empresa_notario_nacionalidad", "Nacionalidad del notario"),
+    (
+        "empresa_oposicion_autorizado_cedula",
+        "Cédula de la persona autorizada",
+    ),
+    (
+        "empresa_oposicion_autorizado_nacionalidad",
+        "Nacionalidad de la persona autorizada",
+    ),
+    (
+        "empresa_oposicion_autorizado_nombre",
+        "Nombre de la persona autorizada",
+    ),
+    (
+        "empresa_oposicion_autorizado_ocupacion",
+        "Ocupación de la persona autorizada",
+    ),
     (
         "empresa_periodo_revision_tasa_meses",
         "Periodo de revisión de la tasa en meses",

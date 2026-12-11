@@ -244,7 +244,11 @@ pub async fn list(db: &PgPool, owner: Uuid, query: &ListDocuments) -> sqlx::Resu
                   (today + 1)::timestamp AT TIME ZONE 'America/Santo_Domingo' AS next_day
            FROM clock
          ), filtered AS NOT MATERIALIZED (
-           SELECT id, contract_id, contract_name, format, filename, created_at, artifact IS NOT NULL AS has_artifact, company, operation_id, document_type, client_id
+           SELECT id, contract_id, contract_name, format, filename, created_at, artifact IS NOT NULL AS has_artifact, company, operation_id, document_type, client_id,
+                  COALESCE(
+                    (SELECT c.name FROM clients c WHERE c.id = d.client_id),
+                    (SELECT c.name FROM client_operations o JOIN clients c ON c.id = o.client_id WHERE o.id = d.operation_id)
+                  ) AS client_name
            FROM generated_documents AS d, bounds
            WHERE (owner_id = $1 OR operation_company_id IS NOT NULL OR company->>'id' IS NOT NULL)
              AND ($2::text IS NULL

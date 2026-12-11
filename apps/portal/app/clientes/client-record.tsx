@@ -305,7 +305,7 @@ function ExpedienteDetail({ accountId, operation, client, companyName, clientPan
       </section>
       {clientPanel}
     </div>
-    <ExpedienteDocuments accountId={accountId} clientId={client.id} operationId={operation.id} onRegenerated={onRegenerated}
+    <ExpedienteDocuments accountId={accountId} clientId={client.id} clientName={client.name} operationId={operation.id} onRegenerated={onRegenerated}
       loan={operation.application && hasCaseApplication(operation.application) && operation.application.application_date
         ? { client, operation, application: operation.application, onCompleteClient, onCompleteApplication: onEdit }
         : undefined}

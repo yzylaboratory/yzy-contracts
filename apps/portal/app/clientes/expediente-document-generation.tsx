@@ -26,7 +26,7 @@ export function ExpedienteDocumentGeneration({ clientId, expedienteId, oneAllian
 
 function GenerationOptions({ accountId, clientId, expedienteId, oneAlliance }: { accountId: string; clientId: string; expedienteId: string; oneAlliance: boolean }) {
   const [attempt, setAttempt] = useState(0);
-  const [result, setResult] = useState<({ operation: Operation; client?: Client } | { message: string; retryable: boolean }) & { attempt: number }>();
+  const [result, setResult] = useState<({ operation: Operation; client: Client } | { message: string; retryable: boolean }) & { attempt: number }>();
   const current = result?.attempt === attempt ? result : undefined;
 
   useEffect(() => {
@@ -37,13 +37,13 @@ function GenerationOptions({ accountId, clientId, expedienteId, oneAlliance }: {
         setResult({ attempt, message: "El expediente no está disponible.", retryable: false });
         return;
       }
-      const client = oneAlliance ? await getClient(accountId, clientId, controller.signal) : undefined;
+      const client = await getClient(accountId, operation.client_id, controller.signal);
       if (!controller.signal.aborted) setResult({ attempt, operation, client });
     }).catch(error => {
       if (!controller.signal.aborted) setResult({ attempt, message: clientErrorMessage(error, "No se pudo cargar el expediente."), retryable: true });
     });
     return () => controller.abort();
-  }, [accountId, attempt, clientId, expedienteId, oneAlliance]);
+  }, [accountId, attempt, clientId, expedienteId]);
 
   if (!current) return <LoadingContent label="Cargando expediente…"><DocumentOptionsSkeleton /></LoadingContent>;
   if ("message" in current) return <div className={styles.panel}>
@@ -53,12 +53,12 @@ function GenerationOptions({ accountId, clientId, expedienteId, oneAlliance }: {
 
   return <section className={styles.panel} aria-labelledby="generation-options-title">
     <h2 id="generation-options-title">{expedienteDetails(current.operation).label}</h2>
-    {current.client ? <OneAllianceForm accountId={accountId} client={current.client} /> : <>
+    {oneAlliance ? <OneAllianceForm accountId={accountId} client={current.client} /> : <>
       <div className={styles.directoryRow}>
         <strong>{oneAllianceTitle}</strong>
         <Link className={styles.expedienteLink} href={oneAllianceExpedienteHref(clientId, expedienteId)}>Completar formulario</Link>
       </div>
-      <OperationDocumentPicker accountId={accountId} operation={current.operation} />
+      <OperationDocumentPicker accountId={accountId} client={current.client} operation={current.operation} />
     </>}
   </section>;
 }

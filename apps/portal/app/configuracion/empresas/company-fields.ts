@@ -362,6 +362,12 @@ export const companyFieldGroups: { label: string; anchor?: string; description?:
       },
     ],
   },
+  { label: "Oposición ante la DGII", anchor: "oposicion-dgii", fields: [
+    { key: "empresa_oposicion_autorizado_nombre", label: "Nombre de la persona autorizada" },
+    { key: "empresa_oposicion_autorizado_cedula", label: "Cédula de la persona autorizada", identity: true },
+    { key: "empresa_oposicion_autorizado_nacionalidad", label: "Nacionalidad de la persona autorizada" },
+    { key: "empresa_oposicion_autorizado_ocupacion", label: "Ocupación de la persona autorizada" },
+  ] },
   { label: "Notario", anchor: "notario", description: "Los documentos notariales usan estos datos en lugar de un nombre fijo en la plantilla.",
     fields: Object.values(notaryFields).map(({ key, ...field }) => ({ key, ...field })),
   },

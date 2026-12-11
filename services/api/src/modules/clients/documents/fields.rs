@@ -167,6 +167,14 @@ pub(super) fn label(key: &str) -> String {
     }
     match key {
         "fecha_firma" | "fecha_de_firma" => return "Fecha de firma".into(),
+        "empresa_oposicion_autorizado_nombre" => return "Nombre de la persona autorizada".into(),
+        "empresa_oposicion_autorizado_cedula" => return "Cédula de la persona autorizada".into(),
+        "empresa_oposicion_autorizado_nacionalidad" => {
+            return "Nacionalidad de la persona autorizada".into();
+        }
+        "empresa_oposicion_autorizado_ocupacion" => {
+            return "Ocupación de la persona autorizada".into();
+        }
         "fecha_ancla_cuota_extraordinaria" => {
             return "Fecha de inicio de la cuota porcentual".into();
         }
@@ -375,7 +383,19 @@ pub(super) fn resolve_company_values(
             };
             let value = company_key.map_or_else(
                 || case.get(key).to_owned(),
-                |key| company_profile_value(&company.values, &key).replace(['\r', '\n', '\t'], " "),
+                |key| {
+                    let value = if kind == CartaOposicion {
+                        company
+                            .values
+                            .get(&key)
+                            .map(|value| value.trim())
+                            .unwrap_or("")
+                            .to_owned()
+                    } else {
+                        company_profile_value(&company.values, &key)
+                    };
+                    value.replace(['\r', '\n', '\t'], " ")
+                },
             );
             (
                 key.to_owned(),

@@ -231,7 +231,7 @@ async fn generated_case_artifacts_match_the_portal_for_all_catalog_types() {
     }
     let (status, available) = app.get(admin, &available_url(operation, company)).await;
     assert_eq!(status, StatusCode::OK, "{available}");
-    assert_eq!(available.as_array().unwrap().len(), 18);
+    assert_eq!(available.as_array().unwrap().len(), data.cases.len());
     let mut failures = Vec::new();
     for (fixture, contract) in data.cases.iter().zip(templates) {
         let kind = &fixture.kind;
@@ -287,7 +287,7 @@ async fn generated_case_artifacts_match_the_portal_for_all_catalog_types() {
         .await;
     assert_eq!(status, StatusCode::OK, "{history}");
     // The existing history endpoint consolidates the legacy insured sale with acto_seguro.
-    assert_eq!(history["total"], 17);
+    assert_eq!(history["total"], data.cases.len() - 1);
     let (_, available) = app.get(admin, &available_url(operation, company)).await;
     for fixture in &data.cases {
         assert_eq!(

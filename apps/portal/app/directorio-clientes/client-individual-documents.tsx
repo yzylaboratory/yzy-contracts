@@ -7,7 +7,7 @@ import { LoadingContent } from "@/components/loading/loading-ui";
 import { downloadBlob } from "@/app/contratos/document-export";
 import { getGeneratedArtifact, listGeneratedDocuments, type GeneratedDocumentMetadata } from "@/app/contratos/generated-documents-api";
 import { isActiveAccount } from "@/lib/api";
-import { expedienteDocumentLabel } from "@/app/clientes/expediente-document-label";
+import { expedienteDocumentLabel, generatedDocumentDownloadFilename } from "@/app/clientes/expediente-document-label";
 import { DocumentsRowsSkeleton } from "@/app/clientes/clients-skeleton";
 import styles from "@/app/clientes/clients.module.css";
 
@@ -15,7 +15,7 @@ const pageSize = 20;
 const dateFormat = new Intl.DateTimeFormat("es-DO", { dateStyle: "medium", timeZone: "America/Santo_Domingo" });
 const formatLabel = { pdf: "PDF", docx: "Word", email: "Correo" };
 
-export function ClientIndividualDocuments({ accountId, clientId }: { accountId: string; clientId: string }) {
+export function ClientIndividualDocuments({ accountId, clientId, clientName }: { accountId: string; clientId: string; clientName: string }) {
   const [page, setPage] = useState(1);
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<{ page: number; attempt: number; data: Awaited<ReturnType<typeof listGeneratedDocuments>> | null }>();
@@ -36,14 +36,15 @@ export function ClientIndividualDocuments({ accountId, clientId }: { accountId: 
         <Link className={styles.directoryAction} href="/docs-generados">Ver en documentos generados</Link>
       </div>
       {current
-        ? <DocumentList accountId={accountId} data={current.data} page={page} onPageChange={setPage} onRetry={() => setAttempt(value => value + 1)} />
+        ? <DocumentList accountId={accountId} clientName={clientName} data={current.data} page={page} onPageChange={setPage} onRetry={() => setAttempt(value => value + 1)} />
         : <LoadingContent label="Cargando documentos individuales…"><DocumentsRowsSkeleton /></LoadingContent>}
     </section>
   );
 }
 
-function DocumentList({ accountId, data, page, onPageChange, onRetry }: {
+function DocumentList({ accountId, clientName, data, page, onPageChange, onRetry }: {
   accountId: string;
+  clientName: string;
   data: Awaited<ReturnType<typeof listGeneratedDocuments>> | null;
   page: number;
   onPageChange: (page: number) => void;
@@ -58,7 +59,7 @@ function DocumentList({ accountId, data, page, onPageChange, onRetry }: {
   const lastPage = Math.ceil(data.total / pageSize);
   return <>
     <ul className={styles.rows} role="list">
-      {data.items.map(record => <DocumentRow key={record.id} accountId={accountId} record={record} />)}
+      {data.items.map(record => <DocumentRow key={record.id} accountId={accountId} clientName={clientName} record={record} />)}
     </ul>
     {lastPage > 1 && <nav className={styles.pagination} aria-label="Páginas de documentos individuales">
       <Button type="button" variant="secondary" disabled={page <= 1} onClick={() => onPageChange(page - 1)}>Anterior</Button>
@@ -68,7 +69,7 @@ function DocumentList({ accountId, data, page, onPageChange, onRetry }: {
   </>;
 }
 
-function DocumentRow({ accountId, record }: { accountId: string; record: GeneratedDocumentMetadata }) {
+function DocumentRow({ accountId, clientName, record }: { accountId: string; clientName: string; record: GeneratedDocumentMetadata }) {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState(false);
   const title = expedienteDocumentLabel(record.contractName);
@@ -77,7 +78,9 @@ function DocumentRow({ accountId, record }: { accountId: string; record: Generat
     setFailure(false);
     try {
       const blob = await getGeneratedArtifact(accountId, record.id);
-      if (await isActiveAccount(accountId)) downloadBlob(blob, record.filename);
+      if (await isActiveAccount(accountId)) {
+        downloadBlob(blob, generatedDocumentDownloadFilename({ ...record, clientName: record.clientName ?? clientName }));
+      }
     } catch {
       setFailure(true);
     } finally {

@@ -20,6 +20,7 @@ pub(super) enum CaseDocumentType {
     AutorizacionAsegurarVehiculo,
     AutorizacionDesembolso,
     DesignacionCuenta,
+    CartaOposicion,
     LevantamientoOposicion,
     EntregaVehiculo,
     EntregaVehiculoFinesSaldo,
@@ -42,6 +43,7 @@ pub(super) const TYPES: &[CaseDocumentType] = &[
     AutorizacionAsegurarVehiculo,
     AutorizacionDesembolso,
     DesignacionCuenta,
+    CartaOposicion,
     LevantamientoOposicion,
     EntregaVehiculo,
     EntregaVehiculoFinesSaldo,
@@ -65,6 +67,7 @@ impl CaseDocumentType {
             AutorizacionAsegurarVehiculo => "autorizacion_asegurar_vehiculo",
             AutorizacionDesembolso => "autorizacion_desembolso",
             DesignacionCuenta => "designacion_cuenta",
+            CartaOposicion => "carta_oposicion",
             LevantamientoOposicion => "levantamiento_oposicion",
             EntregaVehiculo => "entrega_vehiculo",
             EntregaVehiculoFinesSaldo => "entrega_vehiculo_fines_saldo",
@@ -89,6 +92,7 @@ impl CaseDocumentType {
             AutorizacionAsegurarVehiculo => "Carta de autorización para asegurar vehículo",
             AutorizacionDesembolso => "Autorización de desembolso",
             DesignacionCuenta => "Designación de cuenta",
+            CartaOposicion => "Carta de oposición a la DGII",
             LevantamientoOposicion => "PODER ESPECIAL PARA LEVANTAMIENTO DE OPOSICION EN LA DGII",
             EntregaVehiculo => "Entrega de vehículo",
             EntregaVehiculoFinesSaldo => "Entrega de vehículo con fines de saldo",
@@ -215,6 +219,21 @@ impl CaseDocumentType {
                 "fecha_firma",
                 "monto_desembolso",
                 "distribucion_desembolso",
+            ],
+            CartaOposicion => &[
+                "fecha_firma",
+                "cliente_tratamiento",
+                "cliente_nombre",
+                "cliente_nacionalidad",
+                "cliente_ocupacion",
+                "cliente_cedula",
+                "vehiculo_garantia",
+                "empresa_oposicion_autorizado_nombre",
+                "empresa_oposicion_autorizado_cedula",
+                "empresa_oposicion_autorizado_nacionalidad",
+                "empresa_oposicion_autorizado_ocupacion",
+                "empresa_representante_nombre_firma",
+                "empresa_representante_cargo",
             ],
             LevantamientoOposicion => &[
                 "cliente_nombre",
@@ -361,6 +380,7 @@ fn by_name(name: &str) -> Option<CaseDocumentType> {
         "venta condicional de vehiculo con financiamiento de seguro"
         | "venta condicional del seguro" => VentaCondicionalSeguro,
         "autorizacion de datos" => AutorizacionData,
+        "carta de oposicion" | "carta de oposicion a solicitud de certificacion" => CartaOposicion,
         "levantamiento de oposicion" => LevantamientoOposicion,
         "pagare de seguro" => PagareSeguro,
         "acuerdo de seguro" => AcuerdoSeguro,
@@ -410,5 +430,41 @@ pub(super) fn template_match(
         Some(TemplateMatch::Matching)
     } else {
         Some(TemplateMatch::Compatible)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn carta_oposicion_has_a_distinct_template() {
+        let kind: CaseDocumentType = serde_json::from_str(r#""carta_oposicion""#).unwrap();
+        let variables: Vec<_> = kind
+            .required()
+            .iter()
+            .map(|key| NativeVariable {
+                key: (*key).into(),
+                occurrences: 1,
+            })
+            .collect();
+
+        assert_eq!(kind.label(), "Carta de oposición a la DGII");
+        assert_eq!(
+            template_match(kind, "Carta de oposición.docx", None, &variables),
+            Some(TemplateMatch::Matching)
+        );
+        assert_eq!(
+            template_match(kind, "Modelo oficial", Some(kind.key()), &variables),
+            Some(TemplateMatch::Official)
+        );
+        assert_eq!(
+            template_match(kind, LevantamientoOposicion.label(), None, &variables),
+            None
+        );
+        assert_eq!(
+            template_match(kind, kind.label(), None, &variables[..variables.len() - 1]),
+            None
+        );
     }
 }

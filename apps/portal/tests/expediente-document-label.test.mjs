@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { expedienteDocumentLabel, expedienteDownloadFilename } from "../app/clientes/expediente-document-label.ts";
+import {
+  expedienteDocumentLabel,
+  expedienteDownloadFilename,
+  generatedDocumentDownloadFilename,
+  sanitizeDownloadFilename,
+} from "../app/clientes/expediente-document-label.ts";
 
 test("the expediente lists uppercase titles and filenames in sentence case", () => {
   assert.equal(expedienteDocumentLabel("ACUERDO DE RENOVACIÓN ANUAL DE SEGURO"), "Acuerdo de renovación anual de seguro");
@@ -34,4 +39,43 @@ test("expediente accordion download uses visible title with real extension and s
   assert.equal(expedienteDownloadFilename("CONTRATO DE ACUERDO ENTRE LAS PARTES - GPS", "docx"), "Contrato de acuerdo entre las partes - GPS.docx");
   assert.equal(expedienteDownloadFilename("Acuerdo de renovación anual de seguro", "pdf"), "Acuerdo de renovación anual de seguro.pdf");
   assert.equal(expedienteDownloadFilename("entrega-de-vehiculo.docx", "docx"), "entrega-de-vehiculo.docx");
+});
+
+test("download filenames include the client without duplicating the extension", () => {
+  assert.equal(
+    expedienteDownloadFilename("Carta de saldo", "pdf", "María Pérez"),
+    "Carta de saldo de María Pérez.pdf",
+  );
+  assert.equal(
+    expedienteDownloadFilename("ENTREGA DE VEHICULO", "docx", "José García"),
+    "Entrega de vehículo de José García.docx",
+  );
+  assert.equal(
+    generatedDocumentDownloadFilename({
+      contractName: "Carta de saldo",
+      filename: "carta-de-saldo.pdf",
+      format: "pdf",
+      clientName: "Ana López",
+    }),
+    "Carta de saldo de Ana López.pdf",
+  );
+  assert.equal(
+    generatedDocumentDownloadFilename({
+      contractName: "Carta de saldo",
+      filename: "carta-de-saldo.pdf",
+      format: "pdf",
+    }),
+    "Carta de saldo.pdf",
+  );
+});
+
+test("download filenames strip unsafe path characters but keep accents", () => {
+  assert.equal(
+    sanitizeDownloadFilename('Carta de saldo de Ana/López: test.pdf'),
+    "Carta de saldo de Ana_López_ test.pdf",
+  );
+  assert.equal(
+    expedienteDownloadFilename("Carta de saldo", "pdf", 'Empresa "X"'),
+    'Carta de saldo de Empresa _X_.pdf',
+  );
 });

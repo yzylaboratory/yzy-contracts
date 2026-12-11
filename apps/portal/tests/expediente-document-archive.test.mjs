@@ -45,3 +45,14 @@ test("does not load more files after leaving the expediente", async () => {
   ], controller.signal), { name: "AbortError" });
   assert.equal(next.mock.callCount(), 0);
 });
+
+test("long accented client names leave room for numbered copies in the archive", async () => {
+  const { expedienteDownloadFilename } = await import("../app/clientes/expediente-document-label.ts");
+  const filename = expedienteDownloadFilename("Carta de saldo", "pdf", "Ó".repeat(130));
+  const document = async () => ({ filename, blob: new Blob(["PDF"]) });
+  const archive = await expedienteDocumentArchive([document, document], new AbortController().signal);
+  const names = Object.keys(unzipSync(new Uint8Array(await archive.arrayBuffer())));
+  assert.equal(names.length, 2);
+  assert.ok(names.every(name => name.startsWith("Carta de saldo de Ó") && Buffer.byteLength(name) <= 255));
+  assert.match(names[1], / \(2\)\.pdf$/);
+});

@@ -14,11 +14,11 @@ import { isActiveAccount } from "@/lib/api";
 import { canManageCompanyBilling, usePortalAccess } from "@/lib/portal-access";
 import { LoadingContent } from "@/components/loading/loading-ui";
 import { generateFromOperationHref } from "./client-paths";
-import { clientErrorMessage, getClient, getLoanApplicationDocument, loanApplicationFilename, type Operation } from "./clients-api";
+import { clientErrorMessage, getLoanApplicationDocument, type Client, type Operation } from "./clients-api";
 import { documentTypeFromName } from "./document-template-match";
 import { loanApplicationDocumentState } from "./loan-application-download";
 import { listDocumentTemplates, resolveDocumentTemplate } from "./operation-templates";
-import { expedienteDocumentLabel } from "./expediente-document-label";
+import { expedienteDocumentLabel, loanApplicationDisplayFilename } from "./expediente-document-label";
 import { DocumentsRowsSkeleton } from "./clients-skeleton";
 import { ExpedienteDocumentAccordion } from "./expediente-document-accordion";
 import { expedienteDocumentGroups } from "./expediente-document-groups";
@@ -28,7 +28,7 @@ const icons = {
   venta_condicional: Handshake, venta_condicional_seguro: ShieldCheck, pagare_autentico: FileSignature, entrega_voluntaria: KeyRound,
   acto_seguro: Shield, pagare_seguro: FileBadge, declaracion_jurada: ClipboardCheck,
   gps: MapPin, autorizacion_data: FileLock, acuerdo_seguro: ShieldCheck,
-  autorizacion_asegurar_vehiculo: FileCheck, autorizacion_desembolso: Banknote, designacion_cuenta: Landmark, levantamiento_oposicion: Unlock,
+  autorizacion_asegurar_vehiculo: FileCheck, autorizacion_desembolso: Banknote, designacion_cuenta: Landmark, carta_oposicion: FileLock, levantamiento_oposicion: Unlock,
   entrega_vehiculo: Car, entrega_vehiculo_fines_saldo: Receipt, entrega_documentos: FolderOpen, carta_saldo: FileText,
 } satisfies Record<DocumentType, typeof Car>;
 
@@ -41,7 +41,7 @@ export function DocumentOptionsSkeleton() {
   return <DocumentsRowsSkeleton />;
 }
 
-export function OperationDocumentPicker({ accountId, operation }: { accountId: string; operation: Operation }) {
+export function OperationDocumentPicker({ accountId, client, operation }: { accountId: string; client: Client; operation: Operation }) {
   const router = useRouter();
   const loanFormatSheet = useRef<HTMLDialogElement>(null);
   const loanRequest = useRef<AbortController>(null);
@@ -50,22 +50,9 @@ export function OperationDocumentPicker({ accountId, operation }: { accountId: s
   const [loanFailure, setLoanFailure] = useState("");
   const [loanGeneratedFor, setLoanGeneratedFor] = useState<string>();
   const loanScope = `${accountId}:${operation.id}:${operation.updated_at}`;
+  const loanReady = loanGeneratedFor === loanScope || !loanApplicationDocumentState(client, operation).blocked;
 
   useEffect(() => () => loanRequest.current?.abort(), []);
-
-  useEffect(() => {
-    if (!operation.application?.application_date || !(Number(operation.application.requested_amount_minor) > 0)) return;
-    const controller = new AbortController();
-    // The loan application is rendered from the saved data instead of having a history row.
-    void getClient(accountId, operation.client_id, controller.signal).then(client => {
-      if (!controller.signal.aborted && !loanApplicationDocumentState(client, operation).blocked) {
-        setLoanGeneratedFor(loanScope);
-      }
-    }).catch(() => {
-      // Download remains available and reports its own error if readiness couldn't be checked.
-    });
-    return () => controller.abort();
-  }, [accountId, loanScope, operation]);
 
   async function generateLoanApplication(format: "docx" | "pdf") {
     if (loanRequest.current) return;
@@ -77,7 +64,7 @@ export function OperationDocumentPicker({ accountId, operation }: { accountId: s
     try {
       const blob = await getLoanApplicationDocument(accountId, operation.id, format, controller.signal);
       if (await isActiveAccount(accountId) && !controller.signal.aborted) {
-        downloadBlob(blob, loanApplicationFilename(operation, format));
+        downloadBlob(blob, loanApplicationDisplayFilename(format, client.name));
         setLoanGeneratedFor(loanScope);
       }
     } catch (error) {
@@ -181,7 +168,7 @@ export function OperationDocumentPicker({ accountId, operation }: { accountId: s
                 <span className={styles.documentIcon}><FileText size={22} aria-hidden="true" /></span>
                 <span className={styles.documentLabel}>Solicitud de préstamo</span>
                 <span className={styles.documentStatus}>
-                  {loanBusy ? <span aria-hidden="true">Generando…</span> : loanGeneratedFor === loanScope &&
+                  {loanBusy ? <span aria-hidden="true">Generando…</span> : loanReady &&
                     <Badge tone="success" size="sm" pill icon={<Check size={13} aria-hidden="true" />}>Ya generado</Badge>}
                 </span>
               </button>

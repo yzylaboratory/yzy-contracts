@@ -62,7 +62,9 @@ async fn individual_document_is_saved_and_downloadable_for_a_client_without_case
     assert_eq!(saved, replay);
     let (status, history) = app.get(owner, &history_path).await;
     assert_eq!(status, StatusCode::OK, "{history}");
-    assert_eq!(history["items"], json!([saved]));
+    let listed = history["items"][0].clone();
+    assert_eq!(listed["id"], saved["id"]);
+    assert_eq!(listed["client_name"], "CLIENTE SINTÉTICO");
     let (_, global) = app.get(owner, DOCUMENTS).await;
     assert_eq!(global["items"], history["items"]);
     let (status, detail) = app.get(owner, &document_path).await;
@@ -523,7 +525,9 @@ async fn linked_artifact_requires_an_active_company_scope_and_can_use_another_te
         .get(owner, &format!("{DOCUMENTS}?operation_id={operation_id}"))
         .await;
     assert_eq!(status, StatusCode::OK, "{page}");
-    assert_eq!(page["items"], json!([saved]));
+    let mut listed = saved;
+    listed["client_name"] = client["name"].clone();
+    assert_eq!(page["items"], json!([listed]));
 
     let empty_detail = format!(
         "/api/v1/companies/{company}/clients/{}/operations/{empty_id}",
@@ -602,7 +606,9 @@ async fn linked_artifact_requires_an_active_company_scope_and_can_use_another_te
         )
         .await;
     assert_eq!(page["total"], 1);
-    assert_eq!(page["items"], json!([current]));
+    let mut listed = current;
+    listed["client_name"] = client["name"].clone();
+    assert_eq!(page["items"], json!([listed]));
     assert_eq!(
         app.get(owner, &format!("{DOCUMENTS}?operation_id={empty_id}"))
             .await

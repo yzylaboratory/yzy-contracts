@@ -10,6 +10,7 @@ const referenceBodies = {
   "d37e4ec88b8ff81719bab4031b5d09244471dd650cdd95c910d79c3ace89a9ab": "autorizacion_asegurar_vehiculo",
   "cb246c5ce9409d04c5a55d7bfa9a4b23d13138c0c5c03f7785fd902a6e4f3996": "autorizacion_data",
   "4d138e87c94b8567939a0d3d623de1b085abf7351caa18e3bc60a77418e27caf": "autorizacion_desembolso",
+  "8d9197028fa242edde8d4dd58be76ebbe339419287edab8f7b11c58aece3a73a": "carta_oposicion",
   "3794dc19e193d55ddc3c0cb6610f2e1d2fc463971c0b7b78c9ec3e4fd3abfd3f": "declaracion_jurada",
   "8e807b9c3c346dc42add2cb71bd42a81fb3d0b17d4e531e8f2ed999d0b00044e": "designacion_cuenta",
   "4ccb16fabb3aea6334cb6270a4ea643c8900a7070f136fff558c3ee3ceda36bf": "entrega_vehiculo",
@@ -51,6 +52,7 @@ function referenceDate(model: Reference, key: string, date: Date, occurrence: nu
   const monthUpper = monthName.toLocaleUpperCase("es");
   const dayNumber = String(day).padStart(2, "0");
   if (key === "fecha_firma") {
+    if (model === "carta_oposicion") return `${dayNumber} de ${monthName} de ${year}`;
     if (model === "autorizacion_desembolso" || model === "autorizacion_asegurar_vehiculo") return numericDate.format(date);
     if (model === "entrega_vehiculo_fines_saldo" && occurrence === 0) {
       return `los ${dayWords} (${dayNumber}) DÍAS DEL MES DE ${monthUpper} DEL AÑO ${integerWords(year).toLocaleUpperCase("es")} (${year})`;
@@ -70,10 +72,11 @@ function referenceDate(model: Reference, key: string, date: Date, occurrence: nu
 
 function referenceTreatment(model: Reference, input: string) {
   const match = /^(?:(?:el|la)\s+)?(sr|sra|señor|señora)\.?$/iu.exec(input.trim());
-  if (!match) return input;
+  if (!match) return model === "carta_oposicion" && input.trim() ? `de ${input.trim()}` : input;
   const female = match[1].toLocaleLowerCase("es").endsWith("a");
   const article = female ? "la" : "el";
   const abbreviation = female ? "Sra." : "Sr.";
+  if (model === "carta_oposicion") return female ? "de la Sra." : "del Sr.";
   if (model === "pagare_autentico") return `${article} ${female ? "señora" : "señor"}`;
   if (model === "pagare_seguro") return `${article} ${abbreviation.toUpperCase()}`;
   if (model === "entrega_voluntaria") return `${article} ${abbreviation}`;

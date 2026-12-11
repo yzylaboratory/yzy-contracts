@@ -11,6 +11,7 @@ pub enum ReviewedModel {
     AutorizacionAsegurarVehiculo,
     AutorizacionData,
     AutorizacionDesembolso,
+    CartaOposicion,
     DeclaracionJurada,
     DesignacionCuenta,
     EntregaVehiculo,
@@ -26,12 +27,13 @@ pub enum ReviewedModel {
 
 impl ReviewedModel {
     /// Every reviewed model, in the order of the portal's `referenceBodies`.
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::ActoSeguro,
         Self::AcuerdoSeguro,
         Self::AutorizacionAsegurarVehiculo,
         Self::AutorizacionData,
         Self::AutorizacionDesembolso,
+        Self::CartaOposicion,
         Self::DeclaracionJurada,
         Self::DesignacionCuenta,
         Self::EntregaVehiculo,
@@ -58,6 +60,7 @@ impl ReviewedModel {
             Self::AutorizacionAsegurarVehiculo => "autorizacion_asegurar_vehiculo",
             Self::AutorizacionData => "autorizacion_data",
             Self::AutorizacionDesembolso => "autorizacion_desembolso",
+            Self::CartaOposicion => "carta_oposicion",
             Self::DeclaracionJurada => "declaracion_jurada",
             Self::DesignacionCuenta => "designacion_cuenta",
             Self::EntregaVehiculo => "entrega_vehiculo",
@@ -106,7 +109,8 @@ impl ReviewedModel {
             | Self::AutorizacionDesembolso
             | Self::DesignacionCuenta
             | Self::EntregaVehiculoFinesSaldo
-            | Self::LevantamientoOposicion => &[],
+            | Self::LevantamientoOposicion
+            | Self::CartaOposicion => &[],
         }
     }
 }

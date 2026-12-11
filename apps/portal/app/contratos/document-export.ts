@@ -137,6 +137,10 @@ export async function createEmailDraftBlob(input: {
 
   const boundary = `yzy-${crypto.randomUUID()}`;
   const attachmentName = input.attachmentName.replace(/[^a-zA-Z0-9._-]/g, "-");
+  const attachmentDisposition = attachmentName === input.attachmentName
+    ? `filename="${attachmentName}"`
+    : `filename*=UTF-8''${encodeURIComponent(input.attachmentName)
+      .replace(/[!'()*]/g, character => `%${character.charCodeAt(0).toString(16).toUpperCase()}`)}`;
   const attachmentType = attachmentName.toLowerCase().endsWith(".docx")
     ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     : "application/pdf";
@@ -158,7 +162,7 @@ export async function createEmailDraftBlob(input: {
     foldBase64(encodeBase64(message)),
     `--${boundary}`,
     `Content-Type: ${attachmentType}`,
-    `Content-Disposition: attachment; filename="${attachmentName}"`,
+    `Content-Disposition: attachment;\r\n ${attachmentDisposition}`,
     "Content-Transfer-Encoding: base64",
     "",
     foldBase64(encodeBase64(attachment)),

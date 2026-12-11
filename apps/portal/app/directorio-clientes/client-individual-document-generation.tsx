@@ -135,7 +135,15 @@ function GenerationOptions({ accountId, clientId, companies, activeCompanyId }: 
               </div>
               <Link className={styles.expedienteLink} href="/clientes">Ir a Expedientes</Link>
             </li>}
-            {documents.map(({ id, label }) => <li key={id} className={styles.directoryRow}>
+            {documents.map(({ id, label }) => id === "carta_oposicion" ? (
+              <li key={id} className={styles.directoryRow}>
+                <div className={styles.directoryIdentity}>
+                  <strong>{label}</strong>
+                  <span>Disponible desde un expediente.</span>
+                </div>
+                <Link className={styles.expedienteLink} href="/clientes">Ir a Expedientes</Link>
+              </li>
+            ) : <li key={id} className={styles.directoryRow}>
               <div className={styles.directoryIdentity}>
                 <FileText size={18} aria-hidden="true" />
                 <strong>{label}</strong>
